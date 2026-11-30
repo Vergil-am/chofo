@@ -133,11 +133,10 @@ class PluginWatchTest {
         plugins.addRepository("https://plugins.example.com/manifest.json")
 
         val vm = watch()
-        // One "Plugins" provider after the built-in add-ons, not one per plugin.
-        val addons = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Plugins" } }.addons
-        assertEquals(1, addons.count { PluginStreams(plugins).owns(it) })
+        // Two providers: "Torrents" (the add-ons) and one "Direct links" for every plugin.
+        val addons = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons
+        assertEquals(listOf("Torrents", "Direct links"), addons.map { it.name })
         val provider = addons.last()
-        assertEquals("Plugins", provider.name)
 
         vm.selectProvider(provider)
         // OtherSite answers first: its streams show while VidSite is still searching.
@@ -177,7 +176,7 @@ class PluginWatchTest {
         plugins.addRepository("https://plugins.example.com/manifest.json")
         plugins.state.value.scrapers.filter { it.id != "broken" }.forEach { plugins.setScraperEnabled(it.key, false) }
         val vm = watch()
-        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Plugins" } }.addons.last()
+        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last()
         vm.selectProvider(provider)
         val error = assertIs<UiState.Error>(vm.until { it.provider?.id == provider.id && it.torrents !is UiState.Loading }.torrents)
         assertTrue("site changed" in error.message, error.message)
@@ -190,7 +189,7 @@ class PluginWatchTest {
         plugins.setEnabled(false)
         val state = watch().until { !it.isCheckingRemembered }
         delay(300)
-        assertTrue(state.addons.none { it.name == "Plugins" })
+        assertTrue(state.addons.none { it.name == "Direct links" })
     }
 
     private companion object {

@@ -43,7 +43,7 @@ import dev.dogetime.ui.components.ChoicePill
 
 /**
  * Settings → Plugins: Nuvio plugin repositories and their plugins. The enabled plugins' streams
- * are listed together under one "Plugins" provider, next to the stream add-ons.
+ * are listed together under one "Direct links" provider, next to "Torrents".
  */
 @Composable
 fun PluginsSection(manager: PluginManager) {
@@ -62,7 +62,7 @@ fun PluginsSection(manager: PluginManager) {
     Spacer(Modifier.height(4.dp))
     Text(
         text = "Nuvio plugins find streams on websites. Paste a plugin repository's link to add its plugins; " +
-            "their streams are listed together under \"Plugins\" when you watch something. " +
+            "their streams are listed together under \"Direct links\" when you watch something. " +
             "Plugins are code written by other people: only add repositories you trust.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

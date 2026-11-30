@@ -64,6 +64,8 @@ class WatchResumeTest {
                         """{"id":"org.example.debrid","name":"Debrid","resources":["stream"],"types":["series"],"idPrefixes":["tt"]}""",
                         HttpStatusCode.OK, json,
                     )
+                    // Only the debrid add-on has the file; the built-in ones list nothing here.
+                    "/stream/" in url && request.url.host != "debrid.example" -> respond("""{"streams":[]}""", HttpStatusCode.OK, json)
                     "/stream/" in url -> respond(
                         """{"streams":[{"name":"Debrid 1080p","title":"MobLand S01E03","url":"https://cdn.example/fresh.mkv",
                             "behaviorHints":{"filename":"MobLand.S01E03.mkv"}}]}""",
@@ -129,11 +131,13 @@ class WatchResumeTest {
         // Nothing watched yet: the first add-on that serves the title.
         val first = watch(resume = false).settled()
         assertEquals(WatchStep.Torrents, first.step)
-        assertEquals(addons.addons.first().first { it.canServe(target) }.id, first.provider?.id)
+        // Every add-on is listed together, as "Torrents".
+        assertEquals(listOf(TorrentsProvider), first.addons)
+        assertEquals(TorrentsProvider.id, first.provider?.id)
 
-        // Watched before with the debrid add-on: its list opens.
+        // Watched before with one add-on (history from before they were listed together): Torrents opens.
         history.saveProgress(target, show, 600_000, 3_600_000, stream = RememberedStream(RememberedStream.Kind.Direct, addonId = "org.example.debrid", url = "https://cdn.example/a.mkv"))
-        assertEquals("org.example.debrid", watch(resume = false).settled().provider?.id)
+        assertEquals(TorrentsProvider.id, watch(resume = false).settled().provider?.id)
     }
 
     @Test
@@ -163,7 +167,8 @@ class WatchResumeTest {
         val step = assertIs<WatchStep.Torrent>(watch(resume = true).settled().step)
         assertEquals("https://cdn.example/fresh.mkv", step.pick.directUrl)
 
-        // Without the add-on here (e.g. installed only on the phone), the saved link is tried.
+        // Without the add-on here (e.g. installed only on the phone) and no other add-on listing
+        // the file, the saved link is tried.
         addons.remove("org.example.debrid")
         val fallback = assertIs<WatchStep.Torrent>(watch(resume = true).settled().step)
         assertEquals("https://cdn.example/expired.mkv", fallback.pick.directUrl)
