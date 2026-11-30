@@ -7,6 +7,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -239,6 +241,21 @@ class EngineTest {
         assertFailsWith<PluginException> {
             runBlocking { quick.getStreams(scraper, "module.exports = { getStreams: () => { while (true) {} } };", movie) }
         }
+    }
+
+    @Test
+    fun waitingForATurnDoesNotCountTowardsTheTimeLimit() {
+        val quick = dev.dogetime.plugins.engine.QuickJsPluginEngine(http, PluginEnvironment(), timeoutMs = 1_000)
+        val slow = "module.exports = { getStreams: () => new Promise(r => setTimeout(() => r([{ url: 'https://x.example.com/' }]), 400)) };"
+        val calls = dev.dogetime.plugins.engine.QuickJsPluginEngine.MAX_CONCURRENT * 4
+        val started = System.nanoTime()
+        val results = runBlocking {
+            (1..calls).map { async { runCatching { quick.getStreams(scraper, slow, movie) } } }.awaitAll()
+        }
+        val tookMs = (System.nanoTime() - started) / 1_000_000
+        // Four turns of 400 ms: the last calls waited well past the 1 s limit, but none timed out.
+        assertTrue(tookMs > 1_000, "took $tookMs ms")
+        assertTrue(results.all { it.getOrNull()?.size == 1 }, results.mapNotNull { it.exceptionOrNull()?.message }.toString())
     }
 
     @Test

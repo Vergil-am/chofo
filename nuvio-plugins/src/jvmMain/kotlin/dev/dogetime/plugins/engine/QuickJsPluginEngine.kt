@@ -35,7 +35,8 @@ import java.util.concurrent.Executors
 
 /**
  * Runs each plugin call in a fresh QuickJS runtime: nothing is shared between plugins or between
- * calls. Calls are limited to [MAX_CONCURRENT] at once and [TIMEOUT_MS] each.
+ * calls. Calls are limited to [MAX_CONCURRENT] at once and [TIMEOUT_MS] each. The time limit starts
+ * when a call gets its turn, so waiting behind other plugins never counts against it.
  */
 internal class QuickJsPluginEngine(
     http: HttpClient,
@@ -153,8 +154,9 @@ internal class QuickJsPluginEngine(
     }
 
     companion object {
-        const val MAX_CONCURRENT = 6
-        const val TIMEOUT_MS = 60_000L
+        // Plugins mostly wait on the network, so a dozen at once keeps a long list moving.
+        const val MAX_CONCURRENT = 12
+        const val TIMEOUT_MS = 30_000L
         private const val MEMORY_LIMIT_BYTES = 256L * 1024 * 1024
 
         private val dispatcher = Executors.newFixedThreadPool(MAX_CONCURRENT) { r ->

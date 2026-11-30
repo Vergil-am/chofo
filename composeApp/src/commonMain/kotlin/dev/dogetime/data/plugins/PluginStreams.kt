@@ -41,7 +41,8 @@ class PluginStreams(private val manager: PluginManager) {
     /**
      * Runs every enabled plugin for [target] at once. Each time one finishes, emits everything found
      * so far, grouped by plugin in the order they answered (see [mergedStreams]). A plugin that fails
-     * or takes longer than [PER_PLUGIN_TIMEOUT_MS] is left out.
+     * is left out. No time limit is added here: the engine's own (30 s) only starts once a plugin
+     * runs, so plugins waiting for their turn (a few run at once) don't time out in the queue.
      */
     fun streamUpdates(target: WatchTarget): Flow<List<TorrentOption>> = flow {
         val request = when (target) {
@@ -51,7 +52,7 @@ class PluginStreams(private val manager: PluginManager) {
         val parts = manager.scrapersFor(target.pluginType).map { scraper ->
             StreamPart(scraper.name) { manager.streams(scraper.key, request).mapNotNull { it.toOption(scraper.name) } }
         }
-        emitAll(mergedStreams(parts, PER_PLUGIN_TIMEOUT_MS))
+        emitAll(mergedStreams(parts, timeoutMs = null))
     }
 
     private val WatchTarget.pluginType: String
@@ -59,7 +60,6 @@ class PluginStreams(private val manager: PluginManager) {
 
     companion object {
         const val ADDON_ID = "nuvio-plugins"
-        private const val PER_PLUGIN_TIMEOUT_MS = 30_000L
         private val ADDON = StreamAddon(id = ADDON_ID, name = "Direct links", baseUrl = "", description = "Nuvio plugins")
     }
 }

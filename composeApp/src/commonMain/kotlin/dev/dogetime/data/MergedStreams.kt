@@ -16,9 +16,10 @@ class StreamPart(val name: String, val fetch: suspend () -> List<TorrentOption>)
 /**
  * Asks every part at once. Each time one answers, emits everything found so far: each part's
  * streams together, in the order the parts answered. A part that fails, or takes longer than
- * [timeoutMs], is left out; only when every part fails does the flow fail, with the first reason.
+ * [timeoutMs] (when given), is left out; only when every part fails does the flow fail, with the
+ * first reason.
  */
-fun mergedStreams(parts: List<StreamPart>, timeoutMs: Long): Flow<List<TorrentOption>> = channelFlow {
+fun mergedStreams(parts: List<StreamPart>, timeoutMs: Long?): Flow<List<TorrentOption>> = channelFlow {
     if (parts.isEmpty()) {
         send(emptyList())
         return@channelFlow
@@ -30,7 +31,7 @@ fun mergedStreams(parts: List<StreamPart>, timeoutMs: Long): Flow<List<TorrentOp
         parts.forEach { part ->
             launch {
                 val result = try {
-                    withTimeoutOrNull(timeoutMs) { part.fetch() }
+                    (if (timeoutMs == null) part.fetch() else withTimeoutOrNull(timeoutMs) { part.fetch() })
                         ?.let { Result.success(it) }
                         ?: Result.failure(Exception("${part.name} took too long to answer."))
                 } catch (e: CancellationException) {
