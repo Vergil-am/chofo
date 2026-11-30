@@ -1,6 +1,7 @@
 package dev.dogetime.ui.settings.plugins
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,7 +47,11 @@ import dev.dogetime.ui.components.ChoicePill
  * are listed together under one "Direct links" provider, next to "Torrents".
  */
 @Composable
-fun PluginsSection(manager: PluginManager) {
+fun PluginsSection(
+    manager: PluginManager,
+    /** Repositories open on first show (used by the snapshot test); they start collapsed in the app. */
+    startExpanded: Boolean = false,
+) {
     val viewModel = remember(manager) { PluginsViewModel(manager) }
     DisposableEffect(viewModel) { onDispose { viewModel.clear() } }
     val plugins by viewModel.plugins.collectAsState()
@@ -121,18 +126,48 @@ fun PluginsSection(manager: PluginManager) {
         }
         plugins.repositories.forEachIndexed { index, repo ->
             if (index > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            // Collapsed to one row per repository; tap it to see and manage its providers.
+            var expanded by rememberSaveable(repo.manifestUrl) { mutableStateOf(startExpanded) }
+            val providers = plugins.scrapers.filter { it.repositoryUrl == repo.manifestUrl }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(repo.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClickLabel = if (expanded) "Hide providers" else "Show providers") { expanded = !expanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
                         Text(
-                            text = listOfNotNull(repo.version?.let { "v$it" }, repo.manifestUrl.substringAfter("://").substringBefore('/'))
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (expanded) "▾" else "▸",
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
+                        Column(Modifier.weight(1f)) {
+                            Text(repo.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "${providers.size} provider${if (providers.size == 1) "" else "s"} · ${providers.count { it.enabled }} on",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = listOfNotNull(repo.version?.let { "v$it" }, repo.manifestUrl.substringAfter("://").substringBefore('/'))
+                                    .joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (repo.failedPlugins.isNotEmpty()) {
+                                Text(
+                                    text = "Couldn't download: ${repo.failedPlugins.joinToString(", ")}. Refresh to try again.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                     }
                     if (repo.manifestUrl in ui.refreshing) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -141,7 +176,7 @@ fun PluginsSection(manager: PluginManager) {
                     }
                     TextButton(onClick = { viewModel.remove(repo) }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
                 }
-                plugins.scrapers.filter { it.repositoryUrl == repo.manifestUrl }.forEach { scraper ->
+                if (expanded) providers.forEach { scraper ->
                     ScraperRow(
                         scraper = scraper,
                         test = ui.tests[scraper.key],
@@ -151,6 +186,9 @@ fun PluginsSection(manager: PluginManager) {
                     )
                 }
             }
+        }
+        if (viewModel.hasMissingDefaults(plugins)) {
+            TextButton(onClick = viewModel::restoreDefaults, enabled = !ui.isAdding) { Text("Restore the built-in repositories") }
         }
     }
     Spacer(Modifier.height(36.dp))

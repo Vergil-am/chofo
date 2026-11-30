@@ -44,7 +44,7 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
                 if (result.isSuccess) {
                     val repo = result.getOrThrow()
                     val count = manager.state.value.scrapers.count { s -> s.repositoryUrl == repo.manifestUrl }
-                    it.copy(isAdding = false, notice = "Added ${repo.name} ($count plugin${if (count == 1) "" else "s"})")
+                    it.copy(isAdding = false, notice = "Added ${repo.name} ($count plugin${if (count == 1) "" else "s"})" + skipped(repo))
                 } else {
                     it.copy(isAdding = false, error = result.exceptionOrNull()?.message)
                 }
@@ -61,8 +61,29 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
             _ui.update {
                 it.copy(
                     refreshing = it.refreshing - repo.manifestUrl,
-                    notice = if (result.isSuccess) "Updated ${repo.name}" else null,
+                    notice = result.getOrNull()?.let { updated -> "Updated ${repo.name}" + skipped(updated) },
                     error = result.exceptionOrNull()?.message,
+                )
+            }
+        }
+    }
+
+    /** Whether a built-in repository was removed, so "Restore" has something to do. */
+    fun hasMissingDefaults(state: PluginsState): Boolean =
+        manager.defaultRepositories.any { url -> state.repositories.none { it.manifestUrl == url } }
+
+    fun restoreDefaults() {
+        if (_ui.value.isAdding) return
+        _ui.update { it.copy(isAdding = true, error = null, notice = null) }
+        scope.launch {
+            val before = manager.state.value.repositories.size
+            attempt { manager.restoreDefaults() }
+            val added = manager.state.value.repositories.size - before
+            _ui.update {
+                it.copy(
+                    isAdding = false,
+                    notice = if (added > 0) "Restored $added repositor${if (added == 1) "y" else "ies"}" else null,
+                    error = if (added == 0) "Couldn't download the built-in repositories. Check your connection." else null,
                 )
             }
         }
@@ -96,6 +117,10 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
             _ui.update { it.copy(tests = it.tests + (scraper.key to text)) }
         }
     }
+
+    /** ", 2 couldn't be downloaded" when some of [repo]'s plugins failed to download. */
+    private fun skipped(repo: PluginRepository): String =
+        if (repo.failedPlugins.isEmpty()) "" else ". ${repo.failedPlugins.size} couldn't be downloaded; the rest are ready"
 
     private suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
         Result.success(block())

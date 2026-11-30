@@ -11,6 +11,8 @@ data class PluginRepository(
     val description: String? = null,
     /** When it was last read, in epoch milliseconds. */
     val updatedAt: Long = 0L,
+    /** Plugins whose code couldn't be downloaded last time. Refreshing tries them again. */
+    val failedPlugins: List<String> = emptyList(),
 )
 
 /** One plugin ("scraper" in Nuvio's manifests) from a [PluginRepository]. Its code is stored apart. */

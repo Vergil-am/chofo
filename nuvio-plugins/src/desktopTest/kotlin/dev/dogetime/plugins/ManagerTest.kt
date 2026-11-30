@@ -7,7 +7,10 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -32,6 +35,8 @@ class ManagerTest {
           {"id":"series","name":"Series","version":"1.0","filename":"series.js","supportedTypes":["series"]}
         ]}
     """.trimIndent()
+    /** Whether the partial repository's working plugin answers; switched off to fail a refresh. */
+    private var partialOkUp = true
     private var oneCode = "module.exports = { getStreams: async (id, type) => [{ name: 'one ' + type, url: 'https://cdn.example.com/' + id }] };"
 
     private val http = HttpClient(
@@ -45,18 +50,39 @@ class ManagerTest {
                     """[{"id":"t","name":"Template","version":"1","filename":"providers/t.js","enabled":true}]""",
                 )
                 "https://repo.example.com/array/providers/t.js" -> respond("module.exports = { getStreams: async () => [] };")
+                "https://repo.example.com/partial/manifest.json" -> respond(
+                    """{"name":"Partial","version":"1","scrapers":[
+                       {"id":"ok","name":"Works","version":"1","filename":"ok.js"},
+                       {"id":"gone","name":"Gone","version":"1","filename":"gone.js"}]}""",
+                )
+                "https://repo.example.com/partial/ok.js" ->
+                    if (partialOkUp) respond("module.exports = { getStreams: async () => [{ url: 'https://cdn.example.com/ok' }] };")
+                    else respond("down", HttpStatusCode.ServiceUnavailable)
+                "https://repo.example.com/allbad/manifest.json" -> respond(
+                    """{"name":"All bad","version":"1","scrapers":[
+                       {"id":"a","name":"A","version":"1","filename":"a.js"},{"id":"b","name":"B","version":"1","filename":"b.js"}]}""",
+                )
                 else -> respond("missing", HttpStatusCode.NotFound)
             }
         },
     )
     private val storage = MemoryStorage()
 
-    private fun manager() = PluginManager(
+    private fun manager(defaults: List<String> = emptyList()) = PluginManager(
         http,
         storage,
         createPluginEngine(http, PluginEnvironment()),
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        defaults,
     )
+
+    private val defaults = listOf(
+        "https://repo.example.com/plugins/manifest.json",
+        "https://repo.example.com/array/manifest.json",
+    )
+
+    private suspend fun PluginManager.awaitRepositories(count: Int) =
+        withTimeout(10_000) { state.first { it.repositories.size == count } }
 
     @Test
     fun addsARepositoryAndRunsItsPlugins() = runBlocking {
@@ -137,6 +163,63 @@ class ManagerTest {
         assertFailsWith<PluginException> { m.refresh("https://repo.example.com/plugins/manifest.json") }
         assertEquals(3, m.state.value.scrapers.size)
         assertNull(m.scraper("nope"))
+    }
+
+    @Test
+    fun aPluginThatFailsToDownloadDoesNotStopTheRest() = runBlocking {
+        val m = manager()
+        val repo = m.addRepository("https://repo.example.com/partial/manifest.json")
+        assertEquals(listOf("Gone"), repo.failedPlugins)
+        assertEquals(listOf("ok"), m.state.value.scrapers.map { it.id }, "the one that downloaded is installed")
+        val works = m.state.value.scrapers.single()
+        assertEquals("https://cdn.example.com/ok", m.streams(works.key, PluginRequest("1", TYPE_MOVIE)).single().url)
+
+        // A refresh where it fails to download keeps the version already installed.
+        partialOkUp = false
+        val refreshed = m.refresh("https://repo.example.com/partial/manifest.json")
+        assertEquals(listOf("Works", "Gone"), refreshed.failedPlugins)
+        assertEquals("https://cdn.example.com/ok", m.streams(works.key, PluginRequest("1", TYPE_MOVIE)).single().url)
+
+        // When it's back, the next refresh clears the list.
+        partialOkUp = true
+        assertEquals(listOf("Gone"), m.refresh("https://repo.example.com/partial/manifest.json").failedPlugins)
+        assertEquals(listOf("Gone"), m.state.value.repositories.single().failedPlugins, "saved, for the settings screen")
+    }
+
+    @Test
+    fun aRepositoryWhereNothingDownloadsIsAnError() = runBlocking {
+        val m = manager()
+        val error = assertFailsWith<PluginException> { m.addRepository("https://repo.example.com/allbad/manifest.json") }
+        assertTrue("All bad" in error.message!!, error.message)
+        assertTrue(m.state.value.repositories.isEmpty())
+    }
+
+    @Test
+    fun theDefaultRepositoriesAreAddedOnTheFirstRunOnly() = runBlocking {
+        val first = manager(defaults)
+        // Added in the order they're listed.
+        assertEquals(defaults, first.awaitRepositories(2).repositories.map { it.manifestUrl })
+        assertTrue(first.scrapersFor(TYPE_MOVIE).isNotEmpty())
+
+        // Removed by the user: it stays removed on the next launch.
+        first.removeRepository(defaults[0])
+        val second = manager(defaults)
+        delay(500)
+        assertEquals(listOf(defaults[1]), second.state.value.repositories.map { it.manifestUrl })
+
+        // "Restore the built-in repositories" puts it back.
+        second.restoreDefaults()
+        assertEquals(defaults.toSet(), second.state.value.repositories.map { it.manifestUrl }.toSet())
+    }
+
+    @Test
+    fun anOfflineFirstRunTriesTheDefaultsAgainNextTime() = runBlocking {
+        val offline = manager(listOf("https://repo.example.com/nothing/manifest.json"))
+        delay(500)
+        assertTrue(offline.state.value.repositories.isEmpty())
+        assertTrue(storage.values.isEmpty(), "nothing saved, so it's still a first run")
+
+        assertEquals(defaults, manager(defaults).awaitRepositories(2).repositories.map { it.manifestUrl })
     }
 
     @Test

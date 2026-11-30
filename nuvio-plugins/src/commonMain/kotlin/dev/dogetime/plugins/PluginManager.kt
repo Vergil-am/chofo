@@ -32,13 +32,16 @@ interface PluginStorage {
  * The plugin repositories the user added, their plugins, and running them.
  *
  * Loads the saved state when created, then refreshes repositories that are older than
- * [REFRESH_AFTER_MS]. All keys it writes start with [STORAGE_PREFIX].
+ * [REFRESH_AFTER_MS]. On the very first run (nothing saved yet) it adds [defaultRepositories]
+ * instead. All keys it writes start with [STORAGE_PREFIX].
  */
 class PluginManager(
     private val http: HttpClient,
     private val storage: PluginStorage,
     private val engine: PluginEngine?,
     scope: CoroutineScope,
+    /** Manifest links added on the first run; a removed one stays removed (see [restoreDefaults]). */
+    val defaultRepositories: List<String> = emptyList(),
 ) {
     private val _state = MutableStateFlow(PluginsState())
     val state: StateFlow<PluginsState> = _state.asStateFlow()
@@ -59,14 +62,17 @@ class PluginManager(
 
     init {
         scope.launch {
+            var firstRun = false
             try {
-                _state.value = storage.read(KEY_STATE)
-                    ?.let { runCatching { json.decodeFromString<PluginsState>(it) }.getOrNull() }
-                    ?: PluginsState()
+                val saved = storage.read(KEY_STATE)
+                firstRun = saved == null
+                _state.value = saved?.let { runCatching { json.decodeFromString<PluginsState>(it) }.getOrNull() } ?: PluginsState()
             } finally {
                 loaded.complete(Unit)
             }
-            if (engine != null) refreshAll(onlyStale = true)
+            if (engine == null) return@launch
+            // Nothing is saved until a repository is added, so an offline first run tries again next time.
+            if (firstRun) restoreDefaults() else refreshAll(onlyStale = true)
         }
     }
 
@@ -97,6 +103,24 @@ class PluginManager(
         val url = manifestUrlFrom(input)
         if (_state.value.repositories.any { it.manifestUrl == url }) throw PluginException("That repository is already added.")
         return fetchRepository(url)
+    }
+
+    /**
+     * Adds the [defaultRepositories] that aren't there, one after another so they keep their order
+     * (each one's plugins still download in parallel). One that can't be downloaded is skipped quietly.
+     */
+    suspend fun restoreDefaults() {
+        loaded.await()
+        for (url in defaultRepositories) {
+            if (_state.value.repositories.any { it.manifestUrl == url }) continue
+            try {
+                fetchRepository(url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline or gone: left out; restoring or the next first run tries again.
+            }
+        }
     }
 
     suspend fun removeRepository(manifestUrl: String) = mutex.withLock {
@@ -136,25 +160,46 @@ class PluginManager(
         save(s.copy(scrapers = s.scrapers.map { if (it.key == key) it.copy(enabled = enabled && it.manifestEnabled) else it }))
     }
 
+    /**
+     * Reads [manifestUrl] and installs or updates its plugins. Each plugin downloads on its own: one
+     * that fails is skipped (or, on a refresh, keeps the version it had) and named in
+     * [PluginRepository.failedPlugins]. Fails only when the manifest can't be read, or when not one
+     * plugin could be downloaded and none was installed before.
+     */
     private suspend fun fetchRepository(manifestUrl: String): PluginRepository {
         val manifest = parseManifest(download(manifestUrl, "the repository"), fallbackName = hostOf(manifestUrl))
         val wanted = manifest.scrapers.filter { it.runsOn(currentPlatform) }
-        // Download every plugin before changing anything, so a failed refresh keeps the old version.
-        val codes = coroutineScope {
-            wanted.map { s -> async { s to download(codeUrl(manifestUrl, s.filename), s.name) } }.awaitAll()
+        // Download every plugin before changing anything, so a failed refresh keeps the old versions.
+        val downloads = coroutineScope {
+            wanted.map { s ->
+                async {
+                    val code = try {
+                        download(codeUrl(manifestUrl, s.filename), s.name)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    s to code
+                }
+            }.awaitAll()
         }
+        val failed = downloads.filter { it.second == null }.map { it.first.name }
         val repo = PluginRepository(
             manifestUrl = manifestUrl,
             name = manifest.name,
             version = manifest.version,
             description = manifest.description,
             updatedAt = Clock.System.now().toEpochMilliseconds(),
+            failedPlugins = failed,
         )
         mutex.withLock {
             val s = _state.value
             val previous = s.scrapers.filter { it.repositoryUrl == manifestUrl }.associateBy { it.key }
-            val scrapers = codes.map { (m, code) ->
+            val scrapers = downloads.mapNotNull { (m, code) ->
                 val key = "$manifestUrl#${m.id}"
+                val before = previous[key]
+                if (code == null) return@mapNotNull before // Not downloaded: keep the installed version, if any.
                 writeCode(key, code)
                 PluginScraper(
                     key = key,
@@ -167,10 +212,13 @@ class PluginManager(
                     supportedTypes = m.supportedTypes,
                     formats = m.formats,
                     contentLanguage = m.contentLanguage,
-                    enabled = m.enabled && (previous[key]?.enabled ?: true),
+                    enabled = m.enabled && (before?.enabled ?: true),
                     manifestEnabled = m.enabled,
                     saysSeries = m.saysSeries,
                 )
+            }
+            if (scrapers.isEmpty() && wanted.isNotEmpty()) {
+                throw PluginException("Couldn't download any of ${manifest.name}'s plugins. Check your connection and try again.")
             }
             (previous.keys - scrapers.map { it.key }.toSet()).forEach { deleteCode(it) }
             val repos = s.repositories.filterNot { it.manifestUrl == manifestUrl }
