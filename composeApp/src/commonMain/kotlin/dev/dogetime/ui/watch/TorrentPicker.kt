@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -96,6 +97,8 @@ internal fun TorrentPicker(
     remembered: RememberedStream? = null,
     isResuming: Boolean = false,
     onResume: () -> Unit = {},
+    /** More streams are on their way (plugins still answering). */
+    loadingMore: Boolean = false,
 ) {
     var group by remember(provider) { mutableStateOf(QualityGroup.FullHd) }
     val providerName = provider?.name ?: "this add-on"
@@ -116,7 +119,7 @@ internal fun TorrentPicker(
                     } else {
                         val shown = remember(state.data, group) { state.data.filter { it.group == group } }
                         QualityChips(selected = group, onSelect = { group = it })
-                        if (shown.isEmpty()) {
+                        if (shown.isEmpty() && !loadingMore) {
                             Text(
                                 text = "No ${group.label} streams on $providerName for this title.",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -131,7 +134,7 @@ internal fun TorrentPicker(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            items(shown) { option ->
+                            streamItems(shown, grouped = state.data.isFromSeveralSources(), loadingMore = loadingMore) { option ->
                                 TorrentRow(
                                     option = option,
                                     onClick = { onPick(option) },
@@ -153,6 +156,53 @@ internal fun TorrentPicker(
                 onConfirm = onDownload,
             )
         }
+    }
+}
+
+/** Whether the list mixes streams from several sources (the Plugins list), so rows are grouped by source. */
+internal fun List<TorrentOption>.isFromSeveralSources(): Boolean = mapNotNull { it.addonName }.distinct().size > 1
+
+/**
+ * The stream rows: under a header per source (the plugin that found them) when [grouped], in the
+ * order the sources answered. While [loadingMore], a last row says more is coming.
+ */
+internal fun LazyListScope.streamItems(
+    options: List<TorrentOption>,
+    grouped: Boolean,
+    loadingMore: Boolean,
+    row: @Composable (TorrentOption) -> Unit,
+) {
+    if (grouped) {
+        options.groupBy { it.addonName.orEmpty() }.forEach { (source, list) ->
+            item(key = "source:$source") { SourceHeader(source, list.size) }
+            items(list) { row(it) }
+        }
+    } else {
+        items(options) { row(it) }
+    }
+    if (loadingMore) item(key = "loading-more") { StillSearchingRow() }
+}
+
+@Composable
+private fun SourceHeader(name: String, count: Int) {
+    Text(
+        text = "$name  ·  $count",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(top = 8.dp, start = 4.dp),
+    )
+}
+
+@Composable
+private fun StillSearchingRow() {
+    Row(
+        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+    ) {
+        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text("Still searching…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

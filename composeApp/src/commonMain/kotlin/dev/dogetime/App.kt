@@ -265,6 +265,7 @@ fun App() {
                                             viewModel = settingsViewModel,
                                             accountViewModel = accountViewModel,
                                             streamAddonsViewModel = streamAddonsViewModel,
+                                            plugins = container.plugins, // nuvio-plugins
                                             onSignIn = {
                                                 accountViewModel.setMode(dev.dogetime.ui.account.AuthMode.SignIn)
                                                 showSignIn = true
