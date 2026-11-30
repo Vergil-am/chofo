@@ -18,3 +18,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "chofo"
 include(":composeApp", ":androidApp")
+include(":nuvio-plugins") // nuvio-plugins

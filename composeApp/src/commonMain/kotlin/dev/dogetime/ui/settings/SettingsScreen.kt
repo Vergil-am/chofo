@@ -28,6 +28,7 @@ fun SettingsScreen(
     accountViewModel: dev.dogetime.ui.account.AccountViewModel,
     onSignIn: () -> Unit,
     streamAddonsViewModel: StreamAddonsViewModel,
+    plugins: dev.dogetime.plugins.PluginManager? = null, // nuvio-plugins
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
 ) {
@@ -60,6 +61,7 @@ fun SettingsScreen(
         AccountSection(viewModel = accountViewModel, onSignIn = onSignIn)
 
         StreamAddonsSection(viewModel = streamAddonsViewModel)
+        plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it) } // nuvio-plugins
 
         PlaybackSection(torrentBufferMb, onTorrentBufferChange)
         Spacer(Modifier.height(36.dp))

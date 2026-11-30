@@ -21,6 +21,7 @@ sqlite = "2.7.1"
 ksp = "2.3.12"
 libtorrent4j = "2.1.0-39"
 jsoup = "1.18.3"
+quickjs-kt = "1.1.0" # nuvio-plugins
 
 [libraries]
 androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "androidx-credentials" }
@@ -61,6 +62,7 @@ sqlite-bundled = { module = "androidx.sqlite:sqlite-bundled", version.ref = "sql
 compose-webview = { module = "io.github.kevinnzou:compose-webview-multiplatform", version.ref = "compose-webview" }
 haze-glass = { module = "dev.chrisbanes.haze:haze-glass", version.ref = "haze" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs-kt" } # nuvio-plugins
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

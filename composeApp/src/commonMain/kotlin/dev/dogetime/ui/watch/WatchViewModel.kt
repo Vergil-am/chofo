@@ -11,13 +11,20 @@ import dev.dogetime.data.StremioSubtitlesApi
 import dev.dogetime.data.SubdlApi
 import dev.dogetime.data.addons.StreamAddon
 import dev.dogetime.data.addons.StreamAddonRepository
+import dev.dogetime.data.plugins.PluginStreams // nuvio-plugins
+import dev.dogetime.data.StreamPart
 import dev.dogetime.data.TorrentioApi
+import dev.dogetime.data.mergedStreams
 import dev.dogetime.data.WatchHistoryRepository
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.MediaDetails
 import dev.dogetime.ui.details.EpisodesState
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine // nuvio-plugins
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import dev.dogetime.domain.MediaItem
@@ -31,6 +38,7 @@ import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.extractInfoHash
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +78,8 @@ data class WatchUiState(
     val provider: StreamAddon? = null,
     /** The stream list for [provider]. */
     val torrents: UiState<List<TorrentOption>> = UiState.Loading,
+    /** [torrents] is shown but more is on its way (plugins answering one by one). */
+    val torrentsLoadingMore: Boolean = false,
     val downloadChoice: DownloadChoice? = null,
     /** A short message, e.g. that a download was queued. Clears itself after a few seconds. */
     val notice: String? = null,
@@ -83,6 +93,18 @@ data class WatchUiState(
     val noStreamSources: Boolean = false,
     /** The show's episodes, for the player's episode panel. Untouched for movies. */
     val episodePanel: EpisodePanelState = EpisodePanelState(),
+)
+
+/** Every installed stream add-on, listed together as one provider. */
+internal val TorrentsProvider = StreamAddon(id = "torrents", name = "Torrents", baseUrl = "")
+
+/** How long one add-on may take before the Torrents list goes on without it. */
+private const val ADDON_TIMEOUT_MS = 30_000L
+
+/** A provider's stream list as it comes in. [finished] once every part of it has answered. */
+internal data class StreamListProgress(
+    val result: UiState<List<TorrentOption>> = UiState.Loading,
+    val finished: Boolean = false,
 )
 
 /** The show and its selected season's episodes, loaded when the player's episode panel first opens. */
@@ -111,6 +133,7 @@ class WatchViewModel(
     private val resumeLastStream: Boolean = false,
     /** Looks up the show's episodes for the player's panel. Without it, there's no episode list. */
     private val media: MediaRepository? = null,
+    private val plugins: PluginStreams? = null, // nuvio-plugins
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(WatchUiState(isCheckingRemembered = true))
@@ -120,11 +143,77 @@ class WatchViewModel(
     val canDownload: Boolean get() = downloadManager.isSupported
 
     private var torrentsJob: Job? = null
+
+    /**
+     * Each provider's stream list, by add-on id: fetched for every provider in parallel as soon as
+     * the screen opens, so picking a provider shows its list at once (or waits for the fetch already
+     * running). A list that failed is fetched again the next time it's asked for.
+     */
+    private val streamLists = mutableMapOf<String, MutableStateFlow<StreamListProgress>>()
     private var resumeJob: Job? = null
     private var subtitlesJob: Job? = null
     private var noticeJob: Job? = null
     private var seasonsJob: Job? = null
     private var episodesJob: Job? = null
+
+    /** The installed stream add-ons that can serve this title. Their streams are listed together as [TorrentsProvider]. */
+    private val torrentAddons: Flow<List<StreamAddon>> = addonRepository.addons.map { all -> all.filter { it.canServe(target) } }
+
+    /** The providers offered for this title: "Torrents" (every add-on together), and "Direct links" with plugins. */
+    private val sources: Flow<List<StreamAddon>> = run {
+        var flow = torrentAddons.map { addons -> if (addons.isEmpty()) emptyList() else listOf(TorrentsProvider) }
+        plugins?.let { p -> flow = combine(flow, p.addonsFor(target)) { torrents, fromPlugins -> torrents + fromPlugins } } // nuvio-plugins
+        flow
+    }
+
+    /**
+     * The provider saved as [id] in the watch history. History from before the add-ons were listed
+     * together names a single add-on: that's now part of "Torrents".
+     */
+    private suspend fun providerFor(id: String?): StreamAddon? {
+        val all = sources.first()
+        return all.firstOrNull { it.id == id } ?: all.firstOrNull { it.id == TorrentsProvider.id }?.takeIf { id != null }
+    }
+
+    /** [addon]'s streams for this title: everything found so far, each time more is found. */
+    private fun streamUpdates(addon: StreamAddon): Flow<List<TorrentOption>> {
+        plugins?.let { if (it.owns(addon)) return it.streamUpdates(target) } // nuvio-plugins
+        return flow {
+            val parts = torrentAddons.first().map { a -> StreamPart(a.name) { torrentio.streams(target, a) } }
+            emitAll(mergedStreams(parts, ADDON_TIMEOUT_MS))
+        }
+    }
+
+    /**
+     * [addon]'s stream list: the one already fetched or being fetched, or a new fetch. Shows what's
+     * there as it comes in; a list that failed is fetched again the next time it's asked for.
+     */
+    private fun streamList(addon: StreamAddon): StateFlow<StreamListProgress> {
+        streamLists[addon.id]?.takeIf { !(it.value.finished && it.value.result is UiState.Error) }?.let { return it }
+        val progress = MutableStateFlow(StreamListProgress())
+        streamLists[addon.id] = progress
+        scope.launch {
+            var latest: List<TorrentOption> = emptyList()
+            try {
+                streamUpdates(addon).collect { list ->
+                    latest = list
+                    // Until something is found, the spinner stays rather than "No streams found".
+                    if (list.isNotEmpty()) progress.value = StreamListProgress(UiState.Success(list), finished = false)
+                }
+                progress.value = StreamListProgress(UiState.Success(latest), finished = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val result = if (latest.isNotEmpty()) UiState.Success(latest) else UiState.Error(e.message ?: "Something went wrong")
+                progress.value = StreamListProgress(result, finished = true)
+            }
+        }
+        return progress
+    }
+
+    /** [addon]'s whole stream list, once every part of it has answered. */
+    private suspend fun finishedList(addon: StreamAddon): UiState<List<TorrentOption>> =
+        streamList(addon).first { it.finished }.result
 
     /** Whether the player can list this show's other episodes. */
     val hasEpisodes: Boolean get() = target is WatchTarget.Episode && media != null
@@ -152,8 +241,9 @@ class WatchViewModel(
             }
         }
         scope.launch {
-            addonRepository.addons.collect { all ->
-                val usable = all.filter { it.canServe(target) }
+            sources.collect { usable ->
+                // Start every provider's list now (plugins included), instead of when it's picked.
+                if (Torrents.isSupported) usable.forEach { streamList(it) }
                 _state.update { state ->
                     state.copy(addons = usable, provider = state.provider?.let { p -> usable.firstOrNull { it.id == p.id } })
                 }
@@ -168,16 +258,28 @@ class WatchViewModel(
 
     fun selectProvider(provider: StreamAddon) {
         _state.update { it.copy(provider = provider) }
-        loadTorrents()
+        showList(provider)
     }
 
+    /** Fetches the chosen provider's list again (Retry), unless a fetch is already running. */
     fun loadTorrents() {
         val provider = _state.value.provider ?: return
+        if (streamLists[provider.id]?.value?.finished != false) streamLists.remove(provider.id)
+        showList(provider)
+    }
+
+    /** Shows [provider]'s list: at once when it's already fetched, and growing while more comes in. */
+    private fun showList(provider: StreamAddon) {
         torrentsJob?.cancel()
-        _state.update { it.copy(torrents = UiState.Loading) }
-        torrentsJob = scope.launch {
-            val result = runForUiState { torrentio.streams(target, provider) }
-            _state.update { it.copy(torrents = result) }
+        val list = streamList(provider)
+        // Undispatched, so a list that's already there replaces the previous provider's at once.
+        torrentsJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            list.collect { progress ->
+                _state.update {
+                    if (it.provider?.id != provider.id) it
+                    else it.copy(torrents = progress.result, torrentsLoadingMore = !progress.finished && progress.result is UiState.Success)
+                }
+            }
         }
     }
 
@@ -241,27 +343,28 @@ class WatchViewModel(
             _state.update { it.copy(step = WatchStep.Source(source), isCheckingRemembered = false) }
             return
         }
-        val addon = previous?.addonId?.let { id -> addonRepository.addons.first().firstOrNull { it.id == id && it.canServe(target) } }
+        val addon = providerFor(previous?.addonId)
         if (previous == null || addon == null || (previous.kind == RememberedStream.Kind.Torrent && !Torrents.isSupported)) {
             openDefaultTorrents(previous?.addonId)
             return
         }
-        val streams = runForUiState { torrentio.streams(target, addon) }
+        val streams = finishedList(addon)
         val hash = previous.magnet?.let(::extractInfoHash)?.lowercase()
         val samePack = (streams as? UiState.Success)?.data?.firstOrNull {
             hash != null && it.isTorrent && extractInfoHash(it.magnet).lowercase() == hash
         }
         val step = samePack?.let { WatchStep.Torrent(pickFor(it, addon.id)) } ?: WatchStep.Torrents
-        _state.update { it.copy(provider = addon, torrents = streams, isCheckingRemembered = false, step = step) }
+        _state.update { it.copy(provider = addon, torrents = streams, torrentsLoadingMore = false, isCheckingRemembered = false, step = step) }
     }
 
     /** The same file from the same add-on, with a link fetched now. Null when it can't be found. */
     private suspend fun freshLink(remembered: RememberedStream): TorrentOption? {
         // Read the installed add-ons directly: on a resume at start-up the state may not have them yet.
-        val addon = addonRepository.addons.first().firstOrNull { it.id == remembered.addonId && it.canServe(target) } ?: return null
+        val addon = providerFor(remembered.addonId) ?: return null
         val name = remembered.fileName ?: return null
         return try {
-            torrentio.streams(target, addon).firstOrNull { it.directUrl != null && (it.fileName ?: it.release) == name }
+            (finishedList(addon) as? UiState.Success)?.data
+                ?.firstOrNull { it.directUrl != null && (it.fileName ?: it.release) == name }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -285,14 +388,13 @@ class WatchViewModel(
      * that can. With none (or no torrent support here), says so instead.
      */
     private suspend fun openDefaultTorrents(preferredAddonId: String?) {
-        val usable = addonRepository.addons.first().filter { it.canServe(target) }
-        val addon = usable.firstOrNull { it.id == preferredAddonId } ?: usable.firstOrNull()
+        val addon = providerFor(preferredAddonId) ?: sources.first().firstOrNull()
         if (addon == null || !Torrents.isSupported) {
             _state.update { it.copy(step = WatchStep.SourceMenu, isCheckingRemembered = false, isResuming = false, noStreamSources = true) }
             return
         }
         _state.update { it.copy(step = WatchStep.Torrents, provider = addon, isCheckingRemembered = false, isResuming = false) }
-        loadTorrents()
+        showList(addon)
     }
 
     /**
@@ -302,7 +404,9 @@ class WatchViewModel(
     fun loadSourcesForPanel() {
         val state = _state.value
         if (state.provider == null) {
-            val addon = state.addons.firstOrNull { it.id == state.remembered?.addonId } ?: state.addons.firstOrNull() ?: return
+            val addon = state.addons.firstOrNull { it.id == state.remembered?.addonId }
+                ?: state.addons.firstOrNull { it.id == TorrentsProvider.id && state.remembered?.addonId != null }
+                ?: state.addons.firstOrNull() ?: return
             selectProvider(addon)
             return
         }

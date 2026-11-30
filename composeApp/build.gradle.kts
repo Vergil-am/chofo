@@ -113,6 +113,7 @@ kotlin {
             implementation(libs.haze.glass)
             implementation(libs.room.runtime)
             implementation(libs.sqlite.bundled)
+            implementation(project(":nuvio-plugins")) // nuvio-plugins
         }
         jvmMain.dependencies {
             implementation(libs.libtorrent4j)

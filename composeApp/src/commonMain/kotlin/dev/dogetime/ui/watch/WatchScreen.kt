@@ -173,6 +173,7 @@ fun WatchScreen(
                 addons = state.addons,
                 provider = state.provider,
                 torrents = state.torrents,
+                loadingMore = state.torrentsLoadingMore,
                 downloadChoice = state.downloadChoice,
                 onSelectProvider = viewModel::selectProvider,
                 onRetry = viewModel::loadTorrents,

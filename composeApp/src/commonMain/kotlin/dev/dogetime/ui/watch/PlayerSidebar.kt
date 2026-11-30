@@ -157,7 +157,7 @@ private fun SourcesTab(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (shown.isEmpty()) {
+                    if (shown.isEmpty() && !state.torrentsLoadingMore) {
                         item {
                             Text(
                                 text = "No ${group.label} streams on $providerName for this title.",
@@ -168,7 +168,7 @@ private fun SourcesTab(
                             )
                         }
                     }
-                    items(shown) { option ->
+                    streamItems(shown, grouped = torrents.data.isFromSeveralSources(), loadingMore = state.torrentsLoadingMore) { option ->
                         TorrentRow(
                             option = option,
                             onClick = { onPick(option) },
