@@ -89,3 +89,42 @@ internal val PlayIcon = ImageVector.Builder(
     lineTo(6f, 20f)
     close()
 }.build()
+
+/** A list with a plus: add to the watchlist. */
+internal val ListAdd = ImageVector.Builder(
+    name = "ListAdd",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).path(
+    stroke = SolidColor(Color.White),
+    strokeLineWidth = 2f,
+    strokeLineCap = StrokeCap.Round,
+    strokeLineJoin = StrokeJoin.Round,
+) {
+    moveTo(4f, 6f); horizontalLineTo(16f)
+    moveTo(4f, 11f); horizontalLineTo(16f)
+    moveTo(4f, 16f); horizontalLineTo(11f)
+    moveTo(18f, 13f); verticalLineTo(21f)
+    moveTo(14f, 17f); horizontalLineTo(22f)
+}.build()
+
+/** A list with a tick: the title is on the watchlist. */
+internal val ListCheck = ImageVector.Builder(
+    name = "ListCheck",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).path(
+    stroke = SolidColor(Color.White),
+    strokeLineWidth = 2f,
+    strokeLineCap = StrokeCap.Round,
+    strokeLineJoin = StrokeJoin.Round,
+) {
+    moveTo(4f, 6f); horizontalLineTo(16f)
+    moveTo(4f, 11f); horizontalLineTo(16f)
+    moveTo(4f, 16f); horizontalLineTo(10f)
+    moveTo(13f, 17f); lineTo(16f, 20f); lineTo(22f, 14f)
+}.build()

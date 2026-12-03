@@ -164,8 +164,8 @@ internal fun LazyListScope.detailsSection(
                     }
                 }
 
-                // Action buttons. On phones the main one gets its own full-width row, so long labels
-                // ("Watch Offline (S2E3)", "✓ Plan to watch") never push the others off screen.
+                // Action buttons, on one line: Play, then the favorite and watchlist icons. On phones
+                // Play takes the room the icons leave.
                 BoxWithConstraints(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                     val narrow = maxWidth < 560.dp
                     // TV: the page opens with the remote on the main button.
@@ -190,7 +190,8 @@ internal fun LazyListScope.detailsSection(
                         ) {
                             Icon(if (isDownloaded) PlayerIcons.Download else PlayIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (isDownloaded) "Watch Offline" else "Watch Now", fontWeight = FontWeight.SemiBold)
+                            // A download plays offline: the green and the download icon say so.
+                            Text("Play", fontWeight = FontWeight.SemiBold)
                         }
                     } else if (details.seasons.isNotEmpty()) {
                         val downloadedEpisodes = LocalDownloadedEpisodes.current
@@ -202,13 +203,8 @@ internal fun LazyListScope.detailsSection(
                             ?: downloadedForShow.map { it.second }.minWithOrNull(compareBy({ it.first }, { it.second }))
                             ?: (firstSeason to 1)
                         val isDownloaded = (media.id to targetEp) in downloadedEpisodes
-                        val epLabel = "S${targetEp.first}E${targetEp.second}"
-                        val verb = when (playButton?.kind) {
-                            PlayButton.Kind.Continue -> "Continue"
-                            PlayButton.Kind.Rewatch -> "Rewatch"
-                            else -> "Watch"
-                        }
-                        val label = "${media.title} $epLabel"
+                        val epLabel = "S${targetEp.first} E${targetEp.second}"
+                        val label = "${media.title} S${targetEp.first}E${targetEp.second}"
                         Button(
                             onClick = { onWatch(WatchTarget.Episode(media.id, targetEp.first, targetEp.second), label) },
                             shape = RoundedCornerShape(50),
@@ -224,9 +220,10 @@ internal fun LazyListScope.detailsSection(
                             Icon(if (isDownloaded) PlayerIcons.Download else PlayIcon, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (isDownloaded) "$verb Offline ($epLabel)" else "$verb $epLabel",
+                                "Play $epLabel",
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -240,18 +237,9 @@ internal fun LazyListScope.detailsSection(
                     )
                     watchlist?.let { WatchlistButton(it) }
                     }
-                    if (narrow) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            primaryButton(Modifier.fillMaxWidth())
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                otherButtons()
-                            }
-                        }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            primaryButton(Modifier)
-                            otherButtons()
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        primaryButton(if (narrow) Modifier.weight(1f) else Modifier)
+                        otherButtons()
                     }
                 }
 
@@ -410,7 +398,10 @@ private fun CastCard(member: CastMember) {
 /** The title's watchlist status, and how to change it (null takes it off the list). */
 internal class WatchlistControl(val status: WatchStatus?, val onSet: (WatchStatus?) -> Unit)
 
-/** A pill showing the watchlist status; tapping it opens the statuses to pick from. */
+/**
+ * A round list icon for the watchlist: with a plus when the title isn't on it, a tick (in mauve)
+ * when it is. Tapping it opens the statuses to pick from, the current one ticked.
+ */
 @Composable
 private fun WatchlistButton(control: WatchlistControl) {
     var open by remember { mutableStateOf(false) }
@@ -418,17 +409,17 @@ private fun WatchlistButton(control: WatchlistControl) {
     Box {
         Surface(
             onClick = { open = true },
-            shape = RoundedCornerShape(50),
+            shape = CircleShape,
             color = if (status != null) Mocha.Mauve.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.14f),
             contentColor = if (status != null) Mocha.Mauve else Mocha.Text,
             border = BorderStroke(1.dp, if (status != null) Mocha.Mauve.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.18f)),
-            modifier = Modifier.height(46.dp).focusRing(RoundedCornerShape(50)),
+            modifier = Modifier.size(46.dp).focusRing(CircleShape),
         ) {
-            Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    text = if (status != null) "✓ ${status.label}" else "+ Watchlist",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (status != null) ListCheck else ListAdd,
+                    contentDescription = if (status != null) "On your watchlist: ${status.label}" else "Add to watchlist",
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
