@@ -80,13 +80,16 @@ import dev.dogetime.ui.settings.SettingsScreen
 import dev.dogetime.ui.settings.SettingsViewModel
 import dev.dogetime.ui.watch.WatchScreen
 import dev.dogetime.ui.components.StartupSplash
+import dev.dogetime.ui.components.LocalKeyNavigation
+import dev.dogetime.ui.components.keyboardNavigation
+import dev.dogetime.core.hasKeyboardNavigation
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
 fun App() {
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().keyboardNavigation()) {
         AppContent()
         StartupSplash()
     }
@@ -111,6 +114,7 @@ private fun AppContent() {
     ) {
       CompositionLocalProvider(
         LocalIsTv provides isTv,
+        LocalKeyNavigation provides (isTv || hasKeyboardNavigation),
         LocalRippleConfiguration provides if (isTv) TvRippleConfiguration else LocalRippleConfiguration.current,
         LocalBringIntoViewSpec provides if (isTv) TvBringIntoViewSpec else LocalBringIntoViewSpec.current,
       ) {

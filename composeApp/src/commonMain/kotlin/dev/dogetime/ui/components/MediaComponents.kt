@@ -167,7 +167,7 @@ fun MediaCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused = interactionSource.collectIsTvFocused()
+    val isFocused = interactionSource.collectIsFocusVisible()
     val raised = isHovered || isFocused
     val scale by animateFloatAsState(
         targetValue = if (raised) 1.06f else 1f,
@@ -260,7 +260,7 @@ fun BackdropCard(
     val background = MaterialTheme.colorScheme.background
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused = interactionSource.collectIsTvFocused()
+    val isFocused = interactionSource.collectIsFocusVisible()
     val raised = isHovered || isFocused
     val scale by animateFloatAsState(
         targetValue = if (raised) 1.06f else 1f,
@@ -564,7 +564,7 @@ fun ContinueWatchingCard(
     var menuOpen by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused = interactionSource.collectIsTvFocused()
+    val isFocused = interactionSource.collectIsFocusVisible()
     val raised = isHovered || isFocused
     val scale by animateFloatAsState(
         targetValue = if (raised) 1.04f else 1f,

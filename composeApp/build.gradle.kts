@@ -152,6 +152,7 @@ kotlin {
             implementation(kotlin("test"))
             implementation(libs.room.testing)
             implementation(libs.ktor.client.mock)
+            implementation(libs.compose.ui.test)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

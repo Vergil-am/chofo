@@ -13,6 +13,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import dev.dogetime.core.hasKeyboardNavigation
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.interaction.InteractionSource
@@ -43,6 +48,61 @@ import androidx.compose.ui.unit.dp
  */
 val LocalIsTv = staticCompositionLocalOf { false }
 
+/**
+ * The focus moves with keys here: a TV's remote, or a desktop's keyboard. Screens then give a
+ * starting focus and remember it ([initialFocus], [restorableFocus]).
+ */
+val LocalKeyNavigation = staticCompositionLocalOf { false }
+
+/**
+ * The keyboard is in use on desktop: Tab or an arrow key was pressed since the last click. Focused
+ * elements only show their focus then (as browsers do), else the ring would follow every click.
+ */
+object KeyboardInUse {
+    var active by mutableStateOf(false)
+        internal set
+}
+
+/** Whether focused elements show it: always on TV, while the keyboard is in use on desktop. */
+@Composable
+private fun showsFocus(): Boolean = LocalIsTv.current || KeyboardInUse.active
+
+/**
+ * On desktop, makes the arrow keys move the focus as on TV (Compose only uses Tab there), and
+ * notes when the keyboard is in use ([KeyboardInUse]). Put it at the root of the app: it gets the
+ * keys no focused element used. Elsewhere it does nothing.
+ */
+fun Modifier.keyboardNavigation(): Modifier = composed {
+    if (!hasKeyboardNavigation) return@composed Modifier
+    val focusManager = LocalFocusManager.current
+    Modifier
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.type == PointerEventType.Press) KeyboardInUse.active = false
+                }
+            }
+        }
+        .onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown && event.key in NavigationKeys) KeyboardInUse.active = true
+            false
+        }
+        .onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val direction = when (event.key) {
+                Key.DirectionUp -> FocusDirection.Up
+                Key.DirectionDown -> FocusDirection.Down
+                Key.DirectionLeft -> FocusDirection.Left
+                Key.DirectionRight -> FocusDirection.Right
+                else -> return@onKeyEvent false
+            }
+            focusManager.moveFocus(direction)
+        }
+}
+
+private val NavigationKeys = setOf(Key.Tab, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)
+
 /** The TV guidelines' margins: some sets crop the edges of the picture (overscan). */
 val TvOverscanHorizontal = 48.dp
 val TvOverscanVertical = 27.dp
@@ -60,28 +120,28 @@ private val FocusRingColor = Color.White
 private val FocusRingWidth = 3.dp
 
 /**
- * On TV, a ring around this element while it has focus. Put it before the element's clickable,
- * which is what takes focus. Elsewhere it does nothing: phones don't focus on touch, and on
- * desktop a click focuses, so the ring would just follow the mouse.
+ * A ring around this element while it has focus, on TV and while the keyboard is in use on
+ * desktop ([KeyboardInUse]). Put it before the element's clickable, which is what takes focus.
+ * Phones don't focus on touch, so it does nothing there.
  */
 fun Modifier.focusRing(shape: Shape, color: Color = FocusRingColor): Modifier = composed {
-    if (!LocalIsTv.current) return@composed Modifier
+    if (!LocalKeyNavigation.current) return@composed Modifier
     var focused by remember { mutableStateOf(false) }
+    val show = showsFocus()
     Modifier
         .onFocusChanged { focused = it.isFocused }
-        .tvFocusBorder(focused, shape, color)
+        .tvFocusBorder(show && focused, shape, color)
 }
 
-/** The focus ring, for an element that already knows its focus (see [collectIsTvFocused]). */
+/** The focus ring, for an element that already knows its focus (see [collectIsFocusVisible]). */
 fun Modifier.tvFocusBorder(focused: Boolean, shape: Shape, color: Color = FocusRingColor): Modifier =
     if (focused) border(FocusRingWidth, color, shape) else this
 
-/** Whether the clickable using [this] has focus, on TV only (see [focusRing] for why). */
+/** Whether the clickable using [this] has focus and should show it (see [focusRing]). */
 @Composable
-fun InteractionSource.collectIsTvFocused(): Boolean {
-    val isTv = LocalIsTv.current
+fun InteractionSource.collectIsFocusVisible(): Boolean {
     val focused by collectIsFocusedAsState()
-    return isTv && focused
+    return showsFocus() && focused
 }
 
 /**
@@ -110,13 +170,13 @@ class FocusMemory {
 val LocalFocusMemory = staticCompositionLocalOf<FocusMemory?> { null }
 
 /**
- * On TV, notes when this element has focus, and focuses it again when its screen comes back.
+ * With key navigation (TV, desktop), notes when this element has focus, and focuses it again when its screen comes back.
  * [key] must be unique on the screen and stable, e.g. the row's title and the item's id. Put it
  * before the element's clickable.
  */
 fun Modifier.restorableFocus(key: String): Modifier = composed {
     val memory = LocalFocusMemory.current
-    if (memory == null || !LocalIsTv.current) return@composed Modifier
+    if (memory == null || !LocalKeyNavigation.current) return@composed Modifier
     val requester = remember { FocusRequester() }
     LaunchedEffect(key) {
         if (memory.pendingKey == key) {
@@ -130,13 +190,13 @@ fun Modifier.restorableFocus(key: String): Modifier = composed {
 }
 
 /**
- * On TV, focuses this element when its screen opens, unless the screen is getting back a focus
+ * With key navigation (TV, desktop), focuses this element when its screen opens, unless the screen is getting back a focus
  * it remembered ([restorableFocus]). Without it nothing has focus, and the first press of the
  * remote seems to do nothing. Only the first one shown on a screen takes the focus, so content
  * that loads late doesn't snatch it. Put it before the element's clickable.
  */
 fun Modifier.initialFocus(): Modifier = composed {
-    if (!LocalIsTv.current) return@composed Modifier
+    if (!LocalKeyNavigation.current) return@composed Modifier
     val memory = LocalFocusMemory.current
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) {

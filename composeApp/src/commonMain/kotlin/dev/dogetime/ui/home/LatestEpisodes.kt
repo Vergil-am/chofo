@@ -54,7 +54,7 @@ import dev.dogetime.ui.components.dragToScroll
 import dev.dogetime.ui.player.PlayerIcons
 import kotlin.time.Clock
 import androidx.compose.ui.focus.focusRestorer
-import dev.dogetime.ui.components.collectIsTvFocused
+import dev.dogetime.ui.components.collectIsFocusVisible
 import dev.dogetime.ui.components.restorableFocus
 import dev.dogetime.ui.components.tvFocusBorder
 
@@ -108,7 +108,7 @@ private fun LatestEpisodeCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isFocused = interactionSource.collectIsTvFocused()
+    val isFocused = interactionSource.collectIsFocusVisible()
     val raised = isHovered || isFocused
     val scale by animateFloatAsState(
         targetValue = if (raised) 1.04f else 1f,

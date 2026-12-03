@@ -42,7 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import dev.dogetime.navigation.Destination
-import dev.dogetime.ui.components.collectIsTvFocused
+import dev.dogetime.ui.components.collectIsFocusVisible
 import dev.dogetime.ui.components.tvFocusBorder
 
 internal val NavBarHeight = 64.dp
@@ -144,7 +144,7 @@ private fun NavBarTabItem(
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isPressed by interactionSource.collectIsPressedAsState()
     // Only on TV: the remote's position.
-    val isFocused = interactionSource.collectIsTvFocused()
+    val isFocused = interactionSource.collectIsFocusVisible()
 
     val ghostWhite = Color(0xFFFBF9FF)
     val lavenderGrey = Color(0xFFA2A3BB)
