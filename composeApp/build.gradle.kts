@@ -182,6 +182,9 @@ compose.desktop {
             packageName = "Chofo"
             packageVersion = appVersion
             appResourcesRootDir.set(project.layout.projectDirectory.dir("app-resources"))
+            linux { iconFile.set(project.file("icons/chofo.png")) }
+            windows { iconFile.set(project.file("icons/chofo.ico")) }
+            macOS { iconFile.set(project.file("icons/chofo.icns")) }
         }
     }
 }

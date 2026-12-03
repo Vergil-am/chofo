@@ -1,6 +1,9 @@
 package dev.dogetime
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -22,10 +25,16 @@ fun main() = application {
             exitApplication()
         },
         title = "Chofo",
+        icon = remember { appIcon() },
         state = windowState,
     ) {
         CompositionLocalProvider(LocalWindowState provides windowState) {
             App()
         }
     }
+}
+
+private fun appIcon(): BitmapPainter? {
+    val bytes = Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png")?.use { it.readBytes() } ?: return null
+    return BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap())
 }

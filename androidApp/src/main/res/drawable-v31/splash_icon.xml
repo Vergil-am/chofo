@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The logo's startup animation in Android 12+'s splash screen (the same as StartupSplash.kt plays
+  elsewhere): the tile pops in, the eye in the keyhole opens and glances left and right, the play
+  button appears. MainActivity then zooms in through the keyhole. The system shows this 288dp icon
+  inside a 192dp circle, and stops the animation after 1s.
+  Shapes from branding/chofo-icon.svg, in its 512 space.
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector android:width="288dp" android:height="288dp"
+            android:viewportWidth="288" android:viewportHeight="288">
+            <group android:name="tile" android:pivotX="144" android:pivotY="144"
+                android:scaleX="0.3" android:scaleY="0.3">
+                <!-- 150dp tile, centred: its rounded corners stay inside the circle. -->
+                <group android:translateX="69" android:translateY="69"
+                    android:scaleX="0.29297" android:scaleY="0.29297">
+                    <path android:pathData="M112,0 H400 A112,112 0 0 1 512,112 V400 A112,112 0 0 1 400,512 H112 A112,112 0 0 1 0,400 V112 A112,112 0 0 1 112,0 Z">
+                        <aapt:attr name="android:fillColor">
+                            <gradient android:type="linear" android:startX="0" android:startY="0"
+                                android:endX="512" android:endY="512">
+                                <item android:offset="0" android:color="#FFCBA6F7" />
+                                <item android:offset="1" android:color="#FFF5C2E7" />
+                            </gradient>
+                        </aapt:attr>
+                    </path>
+                    <path android:fillColor="#FF11111B"
+                        android:pathData="M256 90 A100 100 0 0 1 306 276 L340 406 Q344 422 328 422 L184 422 Q168 422 172 406 L206 276 A100 100 0 0 1 256 90 Z" />
+                    <group android:name="eye" android:pivotX="256" android:pivotY="190" android:scaleY="0.02">
+                        <path android:fillColor="#FFCDD6F4" android:pathData="M178 190 Q256 126 334 190 Q256 254 178 190 Z" />
+                        <group>
+                            <clip-path android:pathData="M178 190 Q256 126 334 190 Q256 254 178 190 Z" />
+                            <group android:name="iris">
+                                <path android:pathData="M218 190 A38 38 0 1 0 294 190 A38 38 0 1 0 218 190 Z">
+                                    <aapt:attr name="android:fillColor">
+                                        <gradient android:type="linear" android:startX="218" android:startY="152"
+                                            android:endX="294" android:endY="228">
+                                            <item android:offset="0" android:color="#FFCBA6F7" />
+                                            <item android:offset="1" android:color="#FFF5C2E7" />
+                                        </gradient>
+                                    </aapt:attr>
+                                </path>
+                                <group android:name="play" android:pivotX="255" android:pivotY="190"
+                                    android:scaleX="0" android:scaleY="0">
+                                    <path android:fillColor="#FF11111B" android:strokeColor="#FF11111B"
+                                        android:strokeWidth="4" android:strokeLineJoin="round"
+                                        android:pathData="M246 172 L246 208 L274 190 Z" />
+                                </group>
+                            </group>
+                        </group>
+                    </group>
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- 0–260ms: the tile pops in. -->
+    <target android:name="tile">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0.3" android:valueTo="1"
+                    android:duration="260" android:interpolator="@android:interpolator/overshoot" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0.3" android:valueTo="1"
+                    android:duration="260" android:interpolator="@android:interpolator/overshoot" />
+            </set>
+        </aapt:attr>
+    </target>
+    <!-- 260–460ms: the eye opens. -->
+    <target android:name="eye">
+        <aapt:attr name="android:animation">
+            <objectAnimator android:propertyName="scaleY" android:valueFrom="0.02" android:valueTo="1"
+                android:startOffset="260" android:duration="200"
+                android:interpolator="@android:interpolator/fast_out_slow_in" />
+        </aapt:attr>
+    </target>
+    <!-- 460–860ms: it looks left, right, then ahead. -->
+    <target android:name="iris">
+        <aapt:attr name="android:animation">
+            <set android:ordering="sequentially">
+                <objectAnimator android:propertyName="translateX" android:valueFrom="0" android:valueTo="-26"
+                    android:startOffset="460" android:duration="120"
+                    android:interpolator="@android:interpolator/fast_out_slow_in" />
+                <objectAnimator android:propertyName="translateX" android:valueFrom="-26" android:valueTo="26"
+                    android:duration="170" android:interpolator="@android:interpolator/fast_out_slow_in" />
+                <objectAnimator android:propertyName="translateX" android:valueFrom="26" android:valueTo="0"
+                    android:duration="110" android:interpolator="@android:interpolator/fast_out_slow_in" />
+            </set>
+        </aapt:attr>
+    </target>
+    <!-- 780–1000ms: the play button pops into the pupil. -->
+    <target android:name="play">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1"
+                    android:startOffset="780" android:duration="220" android:interpolator="@android:interpolator/overshoot" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1"
+                    android:startOffset="780" android:duration="220" android:interpolator="@android:interpolator/overshoot" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

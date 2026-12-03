@@ -79,13 +79,22 @@ import dev.dogetime.ui.search.SearchViewModel
 import dev.dogetime.ui.settings.SettingsScreen
 import dev.dogetime.ui.settings.SettingsViewModel
 import dev.dogetime.ui.watch.WatchScreen
+import dev.dogetime.ui.components.StartupSplash
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) // LocalBringIntoViewSpec, on Android
 @Composable
 fun App() {
+    Box(Modifier.fillMaxSize()) {
+        AppContent()
+        StartupSplash()
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) // LocalBringIntoViewSpec, on Android
+@Composable
+private fun AppContent() {
     val container = remember { AppContainer() }
     // Null until the saved theme is read, so the app never shows the wrong theme first.
     val savedTheme by remember {
