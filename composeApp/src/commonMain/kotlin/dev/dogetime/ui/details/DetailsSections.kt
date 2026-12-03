@@ -1,5 +1,8 @@
 package dev.dogetime.ui.details
 
+import dev.dogetime.ui.components.focusRing
+import dev.dogetime.ui.components.initialFocus
+import dev.dogetime.ui.components.restorableFocus
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -165,6 +168,11 @@ internal fun LazyListScope.detailsSection(
                 // ("Watch Offline (S2E3)", "✓ Plan to watch") never push the others off screen.
                 BoxWithConstraints(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                     val narrow = maxWidth < 560.dp
+                    // TV: the page opens with the remote on the main button.
+                    val primaryFocus = Modifier
+                        .focusRing(RoundedCornerShape(50))
+                        .restorableFocus("details/play")
+                        .initialFocus()
                     val primaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                     if (media.type == MediaType.Movie || (media.type == MediaType.Anime && details.seasons.isEmpty())) {
                         val isDownloaded = media.id in LocalDownloadedMediaIds.current
@@ -172,7 +180,7 @@ internal fun LazyListScope.detailsSection(
                             onClick = { onWatch(WatchTarget.Movie(media.id, kitsuId = details.kitsuId), media.title) },
                             shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-                            modifier = buttonModifier,
+                            modifier = buttonModifier.then(primaryFocus),
                             colors = if (isDownloaded) {
                                 ButtonDefaults.buttonColors(
                                     containerColor = Mocha.Green,
@@ -205,7 +213,7 @@ internal fun LazyListScope.detailsSection(
                             onClick = { onWatch(WatchTarget.Episode(media.id, targetEp.first, targetEp.second), label) },
                             shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
-                            modifier = buttonModifier,
+                            modifier = buttonModifier.then(primaryFocus),
                             colors = if (isDownloaded) {
                                 ButtonDefaults.buttonColors(
                                     containerColor = Mocha.Green,
@@ -414,7 +422,7 @@ private fun WatchlistButton(control: WatchlistControl) {
             color = if (status != null) Mocha.Mauve.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.14f),
             contentColor = if (status != null) Mocha.Mauve else Mocha.Text,
             border = BorderStroke(1.dp, if (status != null) Mocha.Mauve.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.18f)),
-            modifier = Modifier.height(46.dp),
+            modifier = Modifier.height(46.dp).focusRing(RoundedCornerShape(50)),
         ) {
             Box(Modifier.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                 Text(

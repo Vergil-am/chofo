@@ -53,6 +53,10 @@ import dev.dogetime.ui.components.SectionHeader
 import dev.dogetime.ui.components.dragToScroll
 import dev.dogetime.ui.player.PlayerIcons
 import kotlin.time.Clock
+import androidx.compose.ui.focus.focusRestorer
+import dev.dogetime.ui.components.collectIsTvFocused
+import dev.dogetime.ui.components.restorableFocus
+import dev.dogetime.ui.components.tvFocusBorder
 
 /**
  * A row of recently aired episodes. A tap plays the episode; a long press or right click opens
@@ -75,7 +79,7 @@ fun LatestEpisodesRow(
         val rowState = rememberLazyListState()
         LazyRow(
             state = rowState,
-            modifier = Modifier.dragToScroll(rowState),
+            modifier = Modifier.dragToScroll(rowState).focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -86,6 +90,7 @@ fun LatestEpisodesRow(
                     isNew = episode.airDate == today,
                     onClick = { onPlay(episode) },
                     onLongClick = { onOpenShow(episode) },
+                    focusKey = "$title/${episode.show.type}-${episode.show.id}",
                 )
             }
         }
@@ -99,17 +104,20 @@ private fun LatestEpisodeCard(
     isNew: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    focusKey: String,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val isFocused = interactionSource.collectIsTvFocused()
+    val raised = isHovered || isFocused
     val scale by animateFloatAsState(
-        targetValue = if (isHovered) 1.04f else 1f,
+        targetValue = if (raised) 1.04f else 1f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
     )
     Column(
         modifier = Modifier
             .width(272.dp)
-            .zIndex(if (isHovered) 1f else 0f)
+            .zIndex(if (raised) 1f else 0f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -126,6 +134,7 @@ private fun LatestEpisodeCard(
                     }
                 }
             }
+            .restorableFocus(focusKey)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -137,6 +146,7 @@ private fun LatestEpisodeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .tvFocusBorder(isFocused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {

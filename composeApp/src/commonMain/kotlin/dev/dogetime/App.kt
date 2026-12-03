@@ -1,5 +1,6 @@
 package dev.dogetime
 
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -22,6 +23,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.material3.LocalRippleConfiguration
+import dev.dogetime.core.isTelevision
+import dev.dogetime.ui.components.FocusMemory
+import dev.dogetime.ui.components.LocalFocusMemory
+import dev.dogetime.ui.components.LocalIsTv
+import dev.dogetime.ui.components.TvOverscanHorizontal
+import dev.dogetime.ui.components.TvOverscanVertical
+import dev.dogetime.ui.components.TvRippleConfiguration
+import dev.dogetime.ui.components.TvBringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +83,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class) // LocalBringIntoViewSpec, on Android
 @Composable
 fun App() {
     val container = remember { AppContainer() }
@@ -80,11 +94,17 @@ fun App() {
     val currentTheme = savedTheme ?: return
     val selectTheme = { theme: AppTheme -> container.preferences.setThemeId(theme.id) }
     val torrentBufferMb by remember { container.preferences.observeTorrentBufferMb() }.collectAsState(initial = 0)
+    val isTv = remember { isTelevision() }
 
     ChofoTheme(
         theme = currentTheme,
         onThemeChange = selectTheme,
     ) {
+      CompositionLocalProvider(
+        LocalIsTv provides isTv,
+        LocalRippleConfiguration provides if (isTv) TvRippleConfiguration else LocalRippleConfiguration.current,
+        LocalBringIntoViewSpec provides if (isTv) TvBringIntoViewSpec else LocalBringIntoViewSpec.current,
+      ) {
         // Coil needs a network fetcher before the first poster loads.
         setSingletonImageLoaderFactory { context ->
             ImageLoader.Builder(context)
@@ -139,10 +159,10 @@ fun App() {
             onDispose { }
         }
         when (onboardingDone) {
-            null -> return@ChofoTheme
+            null -> return@CompositionLocalProvider
             false -> {
                 AuthScreen(viewModel = accountViewModel, googleSignIn = googleSignIn, isWelcome = true, onDone = {}, onDismiss = {})
-                return@ChofoTheme
+                return@CompositionLocalProvider
             }
             true -> Unit
         }
@@ -156,11 +176,27 @@ fun App() {
         val showTabs = current !is Destination.Details && current !is Destination.Watch && current !is Destination.OfflineWatch
         val hazeState = rememberHazeState()
 
+        // Each screen on the back stack keeps its scroll positions and other saved state, so Back
+        // returns to where it was, and so does a tab. (A key is the screen's JSON, which an Android
+        // Bundle can hold; Destination.toString() would do too, but isn't meant to be stable.)
+        val screenStates = rememberSaveableStateHolder()
+        var railFocused by remember { mutableStateOf(false) }
+        // On TV, which element each screen had focused, for the same reason.
+        val focusMemories = remember { mutableMapOf<String, FocusMemory>() }
+        val liveKeys = navigator.entries.map(::screenKey).toSet() + tabs.map { screenKey(it.destination) }
+        LaunchedEffect(liveKeys) {
+            (focusMemories.keys - liveKeys).forEach { key ->
+                focusMemories.remove(key)
+                screenStates.removeState(key)
+            }
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Desktop and landscape: a side rail instead of the bottom bar.
             val isWide = maxWidth > 839.dp || maxWidth > maxHeight
             val isShort = maxHeight < 520.dp
-            val railInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
+            // A TV reports no insets, but may crop the picture's edges: the rail keeps clear of them.
+            val railInset = if (isTv) TvOverscanHorizontal / 2 else WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
             val startInset = if (isWide && showTabs) railInset + NavBarWidth else 0.dp
 
             Scaffold { innerPadding ->
@@ -171,6 +207,7 @@ fun App() {
                     dest !is Destination.Details && dest !is Destination.Watch && dest !is Destination.OfflineWatch -> Modifier
                         .padding(top = innerPadding.calculateTopPadding())
                         .padding(start = startInset)
+                        .then(if (isTv) Modifier.padding(top = TvOverscanVertical, end = TvOverscanHorizontal / 2) else Modifier)
                     dest is Destination.Details -> Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                     dest is Destination.Watch || dest is Destination.OfflineWatch -> Modifier
                     else -> Modifier.padding(innerPadding)
@@ -190,11 +227,21 @@ fun App() {
                                 },
                                 label = "ScreenTransition",
                             ) { targetDestination ->
+                                val stateKey = screenKey(targetDestination)
+                                val focusMemory = focusMemories.getOrPut(stateKey) { FocusMemory() }
+                                // Runs each time the screen is shown again, e.g. after Back. A tab picked
+                                // in the rail leaves the focus there, rather than jumping into the tab.
+                                remember(focusMemory) {
+                                    focusMemory.restore()
+                                    if (railFocused) focusMemory.skipInitialFocus()
+                                }
+                                screenStates.SaveableStateProvider(stateKey) {
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalNavAnimatedVisibilityScope provides this@AnimatedContent,
                                     LocalDownloadedMediaIds provides downloadedMediaIds,
                                     LocalDownloadedEpisodes provides downloadedEpisodes,
+                                    LocalFocusMemory provides focusMemory,
                                 ) {
                                     val destModifier = screenModifier(targetDestination)
                                     when (targetDestination) {
@@ -352,6 +399,7 @@ fun App() {
                                         )
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -367,7 +415,14 @@ fun App() {
                                 compact = isShort,
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
-                                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
+                                    .onFocusChanged { railFocused = it.hasFocus }
+                                    .then(
+                                        if (isTv) {
+                                            Modifier.padding(start = railInset, top = TvOverscanVertical, bottom = TvOverscanVertical)
+                                        } else {
+                                            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+                                        },
+                                    ),
                             )
                         } else {
                             FloatingNavBar(
@@ -394,8 +449,15 @@ fun App() {
                 }
             }
         }
+      }
     }
 }
+
+private val screenKeyJson = kotlinx.serialization.json.Json { classDiscriminator = "#destination" }
+
+/** Identifies a screen's saved state: the destination itself, as JSON. */
+private fun screenKey(destination: Destination): String =
+    screenKeyJson.encodeToString(Destination.serializer(), destination)
 
 /**
  * Where a Continue Watching card leads: the movie or episode itself, playing the stream it was

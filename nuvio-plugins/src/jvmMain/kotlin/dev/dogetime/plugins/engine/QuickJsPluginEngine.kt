@@ -4,7 +4,6 @@ import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.QuickJsException
 import com.dokar.quickjs.alias.asyncFunc
 import com.dokar.quickjs.alias.func
-import com.dokar.quickjs.quickJs
 import dev.dogetime.plugins.PluginEngine
 import dev.dogetime.plugins.PluginEnvironment
 import dev.dogetime.plugins.PluginException
@@ -62,21 +61,38 @@ internal class QuickJsPluginEngine(
         val dom = DomBridge()
         val result = CompletableDeferred<String>()
         val raw = try {
-            quickJs(dispatcher) {
-                evaluationTimeoutMillis = timeoutMs
-                memoryLimit = MEMORY_LIMIT_BYTES
-                bind(scraper, fetch, dom, result)
-                evaluate<Any?>(Polyfill.source, "polyfill.js", false)
-                evaluate<Any?>(globals(scraper), "globals.js", false)
-                evaluate<Any?>(wrapModule(code), "${scraper.id}.js", false)
-                evaluate<Any?>(callScript(request), "call.js", false)
-                result.await()
+            val js = createRuntime()
+            try {
+                with(js) {
+                    evaluationTimeoutMillis = timeoutMs
+                    memoryLimit = MEMORY_LIMIT_BYTES
+                    bind(scraper, fetch, dom, result)
+                    evaluate<Any?>(Polyfill.source, "polyfill.js", false)
+                    evaluate<Any?>(globals(scraper), "globals.js", false)
+                    evaluate<Any?>(wrapModule(code), "${scraper.id}.js", false)
+                    evaluate<Any?>(callScript(request), "call.js", false)
+                    result.await()
+                }
+            } finally {
+                closeRuntime(js)
             }
         } catch (e: QuickJsException) {
             throw PluginException("${scraper.name} failed: ${e.message}", e)
         }
         return parseStreams(raw)
     }
+
+    /**
+     * quickjs-kt (1.1.0) keeps some JNI class references in process-wide slots that every
+     * runtime replaces as it starts, and frees as it closes. Two runtimes starting or closing at
+     * once on different threads free the same reference twice: Android aborts the app ("JNI
+     * ERROR: invalid global reference ... in call to DeleteGlobalRef from initGlobals"), first
+     * seen with several plugins at once on a TV. So runtimes start and close one at a time; the
+     * plugins still run side by side.
+     */
+    private fun createRuntime(): QuickJs = synchronized(runtimeLifecycleLock) { QuickJs.create(dispatcher) }
+
+    private fun closeRuntime(js: QuickJs) = synchronized(runtimeLifecycleLock) { js.close() }
 
     private fun QuickJs.bind(scraper: PluginScraper, fetch: FetchBridge, dom: DomBridge, result: CompletableDeferred<String>) {
         func("__host_log") { args -> environment.log(scraper.key, "[${args.str(0)}] ${args.str(1)}"); null }
@@ -156,6 +172,7 @@ internal class QuickJsPluginEngine(
     companion object {
         // Plugins mostly wait on the network, so a dozen at once keeps a long list moving.
         const val MAX_CONCURRENT = 12
+        private val runtimeLifecycleLock = Any()
         const val TIMEOUT_MS = 30_000L
         private const val MEMORY_LIMIT_BYTES = 256L * 1024 * 1024
 

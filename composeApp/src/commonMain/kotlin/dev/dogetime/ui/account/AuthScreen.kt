@@ -1,5 +1,7 @@
 package dev.dogetime.ui.account
 
+import dev.dogetime.ui.components.TvTextField
+import dev.dogetime.ui.components.initialFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +112,8 @@ fun AuthScreen(
                 OutlinedButton(
                     onClick = { viewModel.signInWithGoogle(googleSignIn, onDone) },
                     enabled = !form.isBusy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    // TV: the remote starts here, not in a text field (which would open the keyboard).
+                    modifier = Modifier.fillMaxWidth().height(48.dp).initialFocus(),
                     shape = RoundedCornerShape(14.dp),
                 ) {
                     if (form.isGoogleBusy) {
@@ -143,41 +146,47 @@ fun AuthScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("Username") },
-                singleLine = true,
-                enabled = !form.isBusy,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
-            if (isSignUp) {
+            TvTextField(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { fieldModifier ->
                 OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email") },
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username") },
                     singleLine = true,
                     enabled = !form.isBusy,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+                    modifier = fieldModifier,
                     shape = RoundedCornerShape(14.dp),
                 )
             }
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Password") },
-                supportingText = if (isSignUp) ({ Text("At least 8 characters") }) else null,
-                singleLine = true,
-                enabled = !form.isBusy,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-            )
+            if (isSignUp) {
+                TvTextField(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { fieldModifier ->
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        singleLine = true,
+                        enabled = !form.isBusy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                        modifier = fieldModifier,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                }
+            }
+            TvTextField(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { fieldModifier ->
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    supportingText = if (isSignUp) ({ Text("At least 8 characters") }) else null,
+                    singleLine = true,
+                    enabled = !form.isBusy,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submit() }),
+                    modifier = fieldModifier,
+                    shape = RoundedCornerShape(14.dp),
+                )
+            }
 
             form.error?.let {
                 Text(
@@ -213,7 +222,7 @@ fun AuthScreen(
             OutlinedButton(
                 onClick = { if (isWelcome) viewModel.continueWithoutAccount(onDismiss) else onDismiss() },
                 enabled = !form.isBusy,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).then(if (googleSignIn == null) Modifier.initialFocus() else Modifier),
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text(if (isWelcome) "Continue without an account" else "Cancel")

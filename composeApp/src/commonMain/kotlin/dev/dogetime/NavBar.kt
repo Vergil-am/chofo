@@ -38,7 +38,12 @@ import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.glass.GlassStyle
 import dev.chrisbanes.haze.glass.hazeGlass
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import dev.dogetime.navigation.Destination
+import dev.dogetime.ui.components.collectIsTvFocused
+import dev.dogetime.ui.components.tvFocusBorder
 
 internal val NavBarHeight = 64.dp
 
@@ -73,11 +78,14 @@ internal fun FloatingNavBar(
     compact: Boolean = false,
 ) {
     if (isVertical) {
+        // With a remote, coming into the rail lands on the open tab (then on the last one focused).
+        val requesters = remember { tabs.associate { it.destination to FocusRequester() } }
         // A plain rail: the screen's full height, no background of its own.
         Column(
             modifier = modifier
                 .fillMaxHeight()
                 .width(NavBarWidth)
+                .focusRestorer(requesters[root] ?: FocusRequester.Default)
                 // Still scrolls if even the compact tabs don't fit (e.g. split screen).
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 4.dp, vertical = if (compact) 4.dp else 12.dp),
@@ -91,6 +99,7 @@ internal fun FloatingNavBar(
                     onSelect = { onSelect(tab.destination) },
                     isVertical = true,
                     compact = compact,
+                    modifier = Modifier.focusRequester(requesters.getValue(tab.destination)),
                 )
             }
         }
@@ -134,6 +143,8 @@ private fun NavBarTabItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val isPressed by interactionSource.collectIsPressedAsState()
+    // Only on TV: the remote's position.
+    val isFocused = interactionSource.collectIsTvFocused()
 
     val ghostWhite = Color(0xFFFBF9FF)
     val lavenderGrey = Color(0xFFA2A3BB)
@@ -141,11 +152,11 @@ private fun NavBarTabItem(
     val iconColor by animateColorAsState(
         when {
             activeTheme == AppTheme.Midnight -> when {
-                isHovered || selected -> ghostWhite
+                isHovered || isFocused || selected -> ghostWhite
                 else -> lavenderGrey
             }
             else -> when {
-                isHovered || selected -> MaterialTheme.colorScheme.primary
+                isHovered || isFocused || selected -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
         }
@@ -153,6 +164,7 @@ private fun NavBarTabItem(
 
     val pillColor by animateColorAsState(
         when {
+            isFocused -> (if (activeTheme == AppTheme.Midnight) ghostWhite else MaterialTheme.colorScheme.primary).copy(alpha = 0.32f)
             selected -> (if (activeTheme == AppTheme.Midnight) ghostWhite else MaterialTheme.colorScheme.primary).copy(alpha = 0.22f)
             isPressed -> (if (activeTheme == AppTheme.Midnight) ghostWhite else MaterialTheme.colorScheme.primary).copy(alpha = 0.16f)
             isHovered -> (if (activeTheme == AppTheme.Midnight) ghostWhite else MaterialTheme.colorScheme.primary).copy(alpha = 0.10f)
@@ -163,8 +175,9 @@ private fun NavBarTabItem(
     val shape = if (isVertical) NavRailShape else NavBarShape
 
     val itemModifier = if (isVertical) {
-        Modifier
+        modifier
             .fillMaxWidth()
+            .tvFocusBorder(isFocused, shape)
             .clip(shape)
             .background(pillColor)
             .hoverable(interactionSource)

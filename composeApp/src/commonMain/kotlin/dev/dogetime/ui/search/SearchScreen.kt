@@ -1,5 +1,6 @@
 package dev.dogetime.ui.search
 
+import dev.dogetime.ui.components.TvTextField
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -41,13 +42,15 @@ fun SearchScreen(
             style = MaterialTheme.typography.headlineMedium,
         )
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = viewModel::onQueryChange,
-            label = { Text("Movies & TV shows") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        TvTextField(Modifier.fillMaxWidth()) { fieldModifier ->
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                label = { Text("Movies & TV shows") },
+                singleLine = true,
+                modifier = fieldModifier,
+            )
+        }
         Spacer(Modifier.height(12.dp))
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

@@ -1,5 +1,6 @@
 package dev.dogetime.ui.settings.plugins
 
+import dev.dogetime.ui.components.TvTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -95,17 +96,19 @@ fun PluginsSection(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = { Text("https://…/manifest.json") },
-                singleLine = true,
-                enabled = !ui.isAdding,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { viewModel.add(url) { url = "" } }),
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-            )
+            TvTextField(Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { fieldModifier ->
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    placeholder = { Text("https://…/manifest.json") },
+                    singleLine = true,
+                    enabled = !ui.isAdding,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { viewModel.add(url) { url = "" } }),
+                    modifier = fieldModifier,
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
             Button(
                 onClick = { viewModel.add(url) { url = "" } },
                 enabled = !ui.isAdding && url.isNotBlank(),

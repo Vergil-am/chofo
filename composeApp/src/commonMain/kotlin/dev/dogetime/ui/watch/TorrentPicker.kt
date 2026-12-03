@@ -1,5 +1,9 @@
 package dev.dogetime.ui.watch
 
+import dev.dogetime.core.parseSizeBytes
+import dev.dogetime.core.streamingSpaceBytes
+import dev.dogetime.ui.components.focusRing
+import dev.dogetime.ui.components.initialFocus
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +105,8 @@ internal fun TorrentPicker(
     loadingMore: Boolean = false,
 ) {
     var group by remember(provider) { mutableStateOf(QualityGroup.FullHd) }
+    // Read once: streams bigger than this can't be played from start to end on this device.
+    val freeSpace = remember { streamingSpaceBytes() }
     val providerName = provider?.name ?: "this add-on"
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -137,6 +143,9 @@ internal fun TorrentPicker(
                             streamItems(shown, grouped = state.data.isFromSeveralSources(), loadingMore = loadingMore) { option ->
                                 TorrentRow(
                                     option = option,
+                                    freeSpace = freeSpace,
+                                    // TV: the remote starts on the best stream, unless there's one to resume.
+                                    modifier = if (remembered == null && option === shown.first()) Modifier.initialFocus() else Modifier,
                                     onClick = { onPick(option) },
                                     // Direct links play, but only torrents can be downloaded.
                                     onDownloadClick = onChooseDownload?.takeIf { option.isTorrent }?.let { choose -> { choose(option) } },
@@ -243,8 +252,13 @@ internal fun TorrentRow(
     onClick: () -> Unit,
     onDownloadClick: (() -> Unit)? = null,
     isPlaying: Boolean = false,
+    modifier: Modifier = Modifier,
+    /** Free space for streaming (see [streamingSpaceBytes]): a torrent bigger than it gets a warning. */
+    freeSpace: Long? = null,
 ) {
-    GlassCard(onClick = onClick, modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+    val tooBig = freeSpace != null && option.isTorrent &&
+        (option.size?.let(::parseSizeBytes) ?: 0L) > freeSpace
+    GlassCard(onClick = onClick, modifier = modifier.widthIn(max = 640.dp).fillMaxWidth()) {
     Row(
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -297,6 +311,13 @@ internal fun TorrentRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (tooBig && freeSpace != null) {
+                Text(
+                    text = "Bigger than the free space on this device (${formatGigabytes(freeSpace)}): it will stop part way",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Mocha.Red,
+                )
+            }
             // A season pack: say which file in it is this episode.
             option.fileName?.takeIf { it.substringBeforeLast('.') != option.release.substringBeforeLast('.') }?.let {
                 Text(
@@ -345,7 +366,11 @@ private fun ContinueRow(remembered: RememberedStream, isResuming: Boolean, onRes
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mocha.Text, contentColor = Mocha.Crust),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = 640.dp)
+                .fillMaxWidth()
+                .focusRing(RoundedCornerShape(16.dp))
+                .initialFocus(),
         ) {
             if (isResuming) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Mocha.Crust)
@@ -364,4 +389,10 @@ private fun ContinueRow(remembered: RememberedStream, isResuming: Boolean, onRes
             }
         }
     }
+}
+
+/** "3.2 GB" (as add-ons count them, in 1024s). */
+private fun formatGigabytes(bytes: Long): String {
+    val tenths = (bytes * 10 / (1024L * 1024 * 1024))
+    return "${tenths / 10}.${tenths % 10} GB"
 }

@@ -1,5 +1,6 @@
 package dev.dogetime.ui.settings
 
+import dev.dogetime.ui.components.TvTextField
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.HorizontalDivider
 import dev.dogetime.ui.components.ChoicePill
@@ -70,17 +71,19 @@ fun StreamAddonsSection(viewModel: StreamAddonsViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
-                placeholder = { Text("https://…/manifest.json") },
-                singleLine = true,
-                enabled = !install.isInstalling,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { viewModel.install(url) { url = "" } }),
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp),
-            )
+            TvTextField(Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { fieldModifier ->
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    placeholder = { Text("https://…/manifest.json") },
+                    singleLine = true,
+                    enabled = !install.isInstalling,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { viewModel.install(url) { url = "" } }),
+                    modifier = fieldModifier,
+                    shape = RoundedCornerShape(12.dp),
+                )
+            }
             Button(
                 onClick = { viewModel.install(url) { url = "" } },
                 enabled = !install.isInstalling && url.isNotBlank(),

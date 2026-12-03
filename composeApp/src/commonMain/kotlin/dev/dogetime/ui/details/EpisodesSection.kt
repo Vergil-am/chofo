@@ -1,5 +1,8 @@
 package dev.dogetime.ui.details
 
+import androidx.compose.ui.focus.focusRestorer
+import dev.dogetime.ui.components.focusRing
+import dev.dogetime.ui.components.restorableFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +97,7 @@ private fun SeasonChips(
     val rowState = rememberLazyListState()
     LazyRow(
         state = rowState,
-        modifier = Modifier.dragToScroll(rowState),
+        modifier = Modifier.dragToScroll(rowState).focusRestorer(),
         contentPadding = PaddingValues(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -164,8 +167,10 @@ private fun EpisodeRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusRing(RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .background(if (isPlaying) Color.White.copy(alpha = 0.1f) else Color.Transparent)
+            .restorableFocus("episode/${episode.seasonNumber}/${episode.number}")
             .clickable(onClick = onWatch)
             .padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -62,6 +62,10 @@ class Navigator(initial: List<Destination> = listOf(Destination.Home)) {
     val root: Destination
         get() = backStack.first()
 
+    /** The whole back stack, from the tab at the bottom to the screen shown. */
+    val entries: List<Destination>
+        get() = backStack
+
     val canGoBack: Boolean
         get() = backStack.size > 1
 

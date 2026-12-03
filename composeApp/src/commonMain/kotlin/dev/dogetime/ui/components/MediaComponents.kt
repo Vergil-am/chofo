@@ -65,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -151,12 +153,24 @@ fun MediaPoster(
     }
 }
 
+/**
+ * A poster card. [focusKey] lets a TV put the focus back on it after Back (see [restorableFocus]):
+ * unique on the screen, so a row's title and the item's id.
+ */
 @Composable
-fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifier = Modifier, showTitle: Boolean = true) {
+fun MediaCard(
+    item: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    showTitle: Boolean = true,
+    focusKey: String = "${item.type}-${item.id}",
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val isFocused = interactionSource.collectIsTvFocused()
+    val raised = isHovered || isFocused
     val scale by animateFloatAsState(
-        targetValue = if (isHovered) 1.06f else 1f,
+        targetValue = if (raised) 1.06f else 1f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
     )
     val isDownloaded = item.id in LocalDownloadedMediaIds.current
@@ -164,12 +178,13 @@ fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifier 
     Column(
         modifier = modifier
             .width(140.dp)
-            .zIndex(if (isHovered) 1f else 0f)
+            .zIndex(if (raised) 1f else 0f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .hoverable(interactionSource)
+            .restorableFocus(focusKey)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -178,7 +193,8 @@ fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifier 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(2f / 3f),
+                .aspectRatio(2f / 3f)
+                .tvFocusBorder(isFocused, RoundedCornerShape(12.dp)),
         ) {
             MediaPoster(
                 url = item.posterUrl,
@@ -235,12 +251,19 @@ fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifier 
 
 /** A landscape 16:9 card showing the backdrop with a title overlay at the bottom. */
 @Composable
-fun BackdropCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifier = Modifier) {
+fun BackdropCard(
+    item: MediaItem,
+    onClick: (MediaItem) -> Unit,
+    modifier: Modifier = Modifier,
+    focusKey: String = "${item.type}-${item.id}",
+) {
     val background = MaterialTheme.colorScheme.background
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val isFocused = interactionSource.collectIsTvFocused()
+    val raised = isHovered || isFocused
     val scale by animateFloatAsState(
-        targetValue = if (isHovered) 1.06f else 1f,
+        targetValue = if (raised) 1.06f else 1f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
     )
     val isDownloaded = item.id in LocalDownloadedMediaIds.current
@@ -249,14 +272,16 @@ fun BackdropCard(item: MediaItem, onClick: (MediaItem) -> Unit, modifier: Modifi
         modifier = modifier
             .width(260.dp)
             .aspectRatio(16f / 9f)
-            .zIndex(if (isHovered) 1f else 0f)
+            .zIndex(if (raised) 1f else 0f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .tvFocusBorder(isFocused, RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .hoverable(interactionSource)
+            .restorableFocus(focusKey)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -448,12 +473,12 @@ fun MediaRow(
         val rowState = rememberLazyListState()
         LazyRow(
             state = rowState,
-            modifier = Modifier.dragToScroll(rowState),
+            modifier = Modifier.dragToScroll(rowState).focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(mediaItems, key = { "${it.type}-${it.id}" }) { item ->
-                MediaCard(item = item, onClick = onItemClick, showTitle = false)
+                MediaCard(item = item, onClick = onItemClick, showTitle = false, focusKey = "$title/${item.type}-${item.id}")
             }
         }
     }
@@ -478,12 +503,12 @@ fun BackdropRow(
         val rowState = rememberLazyListState()
         LazyRow(
             state = rowState,
-            modifier = Modifier.dragToScroll(rowState),
+            modifier = Modifier.dragToScroll(rowState).focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(mediaItems, key = { "${it.type}-${it.id}" }) { item ->
-                BackdropCard(item = item, onClick = onItemClick)
+                BackdropCard(item = item, onClick = onItemClick, focusKey = "$title/${item.type}-${item.id}")
             }
         }
     }
@@ -504,12 +529,17 @@ fun ContinueWatchingRow(
         val rowState = rememberLazyListState()
         LazyRow(
             state = rowState,
-            modifier = Modifier.dragToScroll(rowState),
+            modifier = Modifier.dragToScroll(rowState).focusRestorer(),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(historyItems, key = { "${it.mediaItem.type}-${it.mediaItem.id}" }) { item ->
-                ContinueWatchingCard(item = item, onClick = { onItemClick(item) }, actions = actions)
+                ContinueWatchingCard(
+                    item = item,
+                    onClick = { onItemClick(item) },
+                    actions = actions,
+                    modifier = Modifier.restorableFocus("$title/${item.mediaItem.type}-${item.mediaItem.id}"),
+                )
             }
         }
     }
@@ -529,12 +559,15 @@ fun ContinueWatchingCard(
     modifier: Modifier = Modifier,
     actions: ContinueWatchingActions? = null,
 ) {
-    // The menu opens from the ⋮ button, a long press (touch) or a right click (mouse).
+    // The menu opens from the ⋮ button, a long press (touch, or OK held on a remote) or a right
+    // click (mouse).
     var menuOpen by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val isFocused = interactionSource.collectIsTvFocused()
+    val raised = isHovered || isFocused
     val scale by animateFloatAsState(
-        targetValue = if (isHovered) 1.04f else 1f,
+        targetValue = if (raised) 1.04f else 1f,
         animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
     )
     val isEpisode = item.season != null && item.episode != null
@@ -542,7 +575,7 @@ fun ContinueWatchingCard(
     Column(
         modifier = modifier
             .width(272.dp)
-            .zIndex(if (isHovered) 1f else 0f)
+            .zIndex(if (raised) 1f else 0f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -572,6 +605,7 @@ fun ContinueWatchingCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f)
+                .tvFocusBorder(isFocused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
@@ -673,12 +707,15 @@ private fun ContinueWatchingMenu(
     onOpenChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // On TV the remote skips the button, which would sit between two cards: OK held opens the menu.
+    val isTv = LocalIsTv.current
     Box(modifier) {
         Box(
             Modifier
                 .size(30.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.45f))
+                .focusProperties { canFocus = !isTv }
                 .clickable { onOpenChange(true) },
             contentAlignment = Alignment.Center,
         ) {
@@ -833,7 +870,7 @@ fun GlassPillButton(
         color = Color.White.copy(alpha = 0.14f),
         contentColor = Mocha.Text,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        modifier = modifier,
+        modifier = modifier.focusRing(RoundedCornerShape(50)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -864,7 +901,7 @@ fun GlassIconButton(
         color = Color.White.copy(alpha = 0.14f),
         contentColor = tint,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-        modifier = modifier.size(size),
+        modifier = modifier.size(size).focusRing(CircleShape),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(size * 0.46f))
@@ -898,7 +935,7 @@ fun ChoicePill(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
         color = if (selected) Mocha.Text else Color.White.copy(alpha = 0.08f),
         contentColor = if (selected) Mocha.Crust else Mocha.Text,
         border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-        modifier = modifier,
+        modifier = modifier.focusRing(RoundedCornerShape(50)),
     ) {
         Text(
             text = text,
@@ -920,7 +957,7 @@ fun GlassCard(
     val colors = Color.White.copy(alpha = 0.06f)
     val border = BorderStroke(1.dp, Color.White.copy(alpha = 0.09f))
     if (onClick != null) {
-        Surface(onClick = onClick, shape = shape, color = colors, contentColor = Mocha.Text, border = border, modifier = modifier) { content() }
+        Surface(onClick = onClick, shape = shape, color = colors, contentColor = Mocha.Text, border = border, modifier = modifier.focusRing(shape)) { content() }
     } else {
         Surface(shape = shape, color = colors, contentColor = Mocha.Text, border = border, modifier = modifier) { content() }
     }

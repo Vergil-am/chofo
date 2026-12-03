@@ -52,6 +52,20 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import dev.dogetime.ui.components.LocalIsTv
+import dev.dogetime.ui.components.focusRing
+import dev.dogetime.ui.components.initialFocus
+import dev.dogetime.ui.components.restorableFocus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -117,7 +131,10 @@ fun HomeScreen(
             // Immersive: the hero takes most of the first screen, under the status bar.
             val bannerHeight = if (wide) maxHeight * 0.86f else (maxHeight * 0.72f).coerceAtLeast(520.dp)
 
+            val listState = rememberLazyListState()
+            val scope = rememberCoroutineScope()
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(30.dp),
@@ -136,6 +153,8 @@ fun HomeScreen(
                             startInset = startInset,
                             bottomInset = bottomInset,
                             isWide = wide,
+                            // Up from the first row: show the whole hero, not just its buttons.
+                            onFocused = { scope.launch { listState.animateScrollToItem(0) } },
                         )
                     }
                 }
@@ -308,15 +327,21 @@ private fun FeaturedBanner(
     startInset: Dp = 0.dp,
     bottomInset: Dp = 0.dp,
     isWide: Boolean = false,
+    onFocused: () -> Unit = {},
 ) {
     val pagerState = rememberPagerState(pageCount = { items.size })
     // A short hero (landscape phones): no overview or arrows, a smaller logo.
     val compact = bannerHeight < 480.dp
     val background = MaterialTheme.colorScheme.background
     val scope = rememberCoroutineScope()
+    // On TV the title and buttons sit over the pager instead of on each page, so the focused
+    // button stays put while the pages turn; Right on the last button turns to the next title.
+    val isTv = LocalIsTv.current
+    var hasFocus by remember { mutableStateOf(false) }
 
-    // Auto-advance every 6 seconds.
-    LaunchedEffect(pagerState) {
+    // Auto-advance every 6 seconds, but not under a remote's focus.
+    LaunchedEffect(pagerState, hasFocus) {
+        if (hasFocus) return@LaunchedEffect
         while (true) {
             delay(6_000)
             val next = (pagerState.currentPage + 1) % items.size
@@ -327,7 +352,11 @@ private fun FeaturedBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(bannerHeight),
+            .height(bannerHeight)
+            .onFocusChanged {
+                if (it.hasFocus && !hasFocus) onFocused()
+                hasFocus = it.hasFocus
+            },
     ) {
         HorizontalPager(
             state = pagerState,
@@ -390,6 +419,8 @@ private fun FeaturedBanner(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // The remote goes to the buttons; the whole page is a tap target for touch only.
+                    .focusProperties { canFocus = false }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -435,22 +466,50 @@ private fun FeaturedBanner(
                     )
                 }
 
-                HeroInfo(
-                    item = item,
-                    extras = extras["${item.type}:${item.id}"],
-                    isOnWatchlist = "${item.type}:${item.id}" in onWatchlist,
-                    onOpen = { onOpen(item) },
-                    onToggleWatchlist = { onToggleWatchlist(item) },
-                    isWide = isWide,
-                    compact = compact,
-                    modifier = Modifier
-                        .align(if (isWide) Alignment.BottomStart else Alignment.BottomCenter)
-                        .padding(start = startInset + if (isWide) 40.dp else 24.dp, end = 24.dp, bottom = if (compact) 36.dp else if (isWide) 64.dp else 44.dp),
-                )
+                if (!isTv) {
+                    HeroInfo(
+                        item = item,
+                        extras = extras["${item.type}:${item.id}"],
+                        isOnWatchlist = "${item.type}:${item.id}" in onWatchlist,
+                        onOpen = { onOpen(item) },
+                        onToggleWatchlist = { onToggleWatchlist(item) },
+                        isWide = isWide,
+                        compact = compact,
+                        modifier = Modifier
+                            .align(if (isWide) Alignment.BottomStart else Alignment.BottomCenter)
+                            .padding(start = startInset + if (isWide) 40.dp else 24.dp, end = 24.dp, bottom = if (compact) 36.dp else if (isWide) 64.dp else 44.dp),
+                    )
+                }
             }
         }
 
-        if (isWide && !compact && items.size > 1) {
+        if (isTv) {
+            val item = items[pagerState.currentPage.coerceIn(items.indices)]
+            HeroInfo(
+                item = item,
+                extras = extras["${item.type}:${item.id}"],
+                isOnWatchlist = "${item.type}:${item.id}" in onWatchlist,
+                onOpen = { onOpen(item) },
+                onToggleWatchlist = { onToggleWatchlist(item) },
+                isWide = isWide,
+                compact = compact,
+                onNextTitle = if (items.size > 1) {
+                    {
+                        scope.launch {
+                            pagerState.animateScrollToPage((pagerState.currentPage + 1) % items.size, animationSpec = tween(400))
+                        }
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = startInset + 40.dp, end = 24.dp, bottom = if (compact) 36.dp else 64.dp),
+            )
+        }
+
+        // The arrows are for the mouse; a remote turns pages from the buttons.
+        if (isWide && !compact && items.size > 1 && !isTv) {
             IconButton(
                 onClick = {
                     scope.launch {
@@ -532,6 +591,8 @@ private fun HeroInfo(
     isWide: Boolean,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    /** TV: Right on the last button shows the next title. */
+    onNextTitle: (() -> Unit)? = null,
 ) {
     val align = if (isWide) Alignment.Start else Alignment.CenterHorizontally
     val textAlign = if (isWide) TextAlign.Start else TextAlign.Center
@@ -583,6 +644,10 @@ private fun HeroInfo(
         ) {
             Button(
                 onClick = onOpen,
+                modifier = Modifier
+                    .focusRing(RoundedCornerShape(50))
+                    .restorableFocus("hero/open")
+                    .initialFocus(),
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = Mocha.Text, contentColor = Mocha.Crust),
                 contentPadding = PaddingValues(horizontal = 26.dp, vertical = 12.dp),
@@ -594,6 +659,22 @@ private fun HeroInfo(
             GlassPillButton(
                 text = if (isOnWatchlist) "✓  Watchlist" else "+  Watchlist",
                 onClick = onToggleWatchlist,
+                modifier = Modifier
+                    .restorableFocus("hero/watchlist")
+                    .then(
+                        if (onNextTitle == null) {
+                            Modifier
+                        } else {
+                            Modifier.onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionRight) {
+                                    onNextTitle()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        },
+                    ),
             )
         }
     }

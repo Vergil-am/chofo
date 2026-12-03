@@ -44,11 +44,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInput
 import dev.dogetime.ui.components.GlassPanelShape
+import dev.dogetime.ui.components.glassOrSolid
 import dev.dogetime.ui.components.windowWideImageUrl
 import dev.dogetime.ui.components.rememberGlassPanelStyle
-import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.dogetime.Mocha
@@ -297,7 +296,7 @@ private fun WideDetails(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
                     .padding(16.dp)
                     .clip(GlassPanelShape)
-                    .hazeGlass(input = HazeInput.Sources(hazeState), style = rememberGlassPanelStyle()),
+                    .glassOrSolid(hazeState, rememberGlassPanelStyle(), GlassPanelShape),
             ) {
                 episodesSection(details, episodes, episodeProgress, onSeasonSelected, onWatch)
             }

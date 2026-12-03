@@ -1,5 +1,6 @@
 package dev.dogetime.ui.settings
 
+import dev.dogetime.ui.components.focusRing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -103,6 +104,7 @@ internal fun ThemeSection(currentTheme: AppTheme, onThemeSelect: (AppTheme) -> U
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRing(RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(bgColor)
                     .border(1.5.dp, borderColor, RoundedCornerShape(16.dp))
@@ -175,6 +177,7 @@ internal fun SocialsSection() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRing(RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f))
                     .border(1.dp, MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(16.dp))

@@ -1,5 +1,7 @@
 package dev.dogetime.ui.library
 
+import dev.dogetime.ui.components.focusRing
+import dev.dogetime.ui.components.restorableFocus
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -151,7 +153,13 @@ private fun DownloadGroupGrid(groups: List<DownloadGroup>, onOpenGroup: (Downloa
 
 @Composable
 private fun DownloadGroupCard(group: DownloadGroup, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)) {
+    Column(
+        Modifier
+            .focusRing(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .restorableFocus("download/${group.key}")
+            .clickable(onClick = onClick),
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
             MediaPoster(url = group.posterUrl ?: group.backdropUrl, title = group.title, modifier = Modifier.fillMaxSize())
             if (group.isShow) {

@@ -1,5 +1,9 @@
 package dev.dogetime.ui.player
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.withFrameNanos
+import dev.dogetime.core.PlatformBackHandler
+import dev.dogetime.ui.components.LocalIsTv
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,12 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.clip
 import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.glass.hazeGlass
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import dev.dogetime.ui.components.GlassPanelShape
+import dev.dogetime.ui.components.glassOrSolid
 import dev.dogetime.ui.components.rememberGlassPanelStyle
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -273,6 +276,39 @@ private fun PlayerContent(
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
+    // TV: where the remote's focus goes when the controls come up, and back to the video (whose
+    // key handler then gets the remote's keys) when they go.
+    val isTv = LocalIsTv.current
+    val playRequester = remember { FocusRequester() }
+    val seekBarRequester = remember { FocusRequester() }
+    var focusOnShow by remember { mutableStateOf<FocusRequester?>(if (isTv) playRequester else null) }
+    val controlsShown = controlsVisible || controller.error != null
+    LaunchedEffect(controlsShown, focusOnShow) {
+        if (!isTv) return@LaunchedEffect
+        withFrameNanos { } // the controls' first frame, so the buttons can take focus
+        val target = focusOnShow
+        when {
+            !controlsShown -> focusRequester.requestFocus()
+            target != null && controller.error == null -> {
+                focusOnShow = null
+                runCatching { target.requestFocus() }
+            }
+        }
+    }
+    fun showControlsFocusing(target: FocusRequester) {
+        if (!controlsVisible) focusOnShow = target
+        showControls()
+    }
+    // A closing side panel had the focus: it goes back to the controls.
+    fun closePanel() {
+        openPanel = -1
+        if (isTv) focusOnShow = playRequester
+        showControls()
+    }
+    // Back closes a side panel, then the controls, then the player.
+    PlatformBackHandler(enabled = isTv && controlsVisible && !panelOpen && !menuOpen) { controlsVisible = false }
+    PlatformBackHandler(enabled = panelOpen) { closePanel() }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -281,8 +317,19 @@ private fun PlayerContent(
             .focusable()
             .onPreviewKeyEvent { event ->
                 if (panelOpen && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                    openPanel = -1
+                    closePanel()
                     return@onPreviewKeyEvent true
+                }
+                if (isTv) {
+                    return@onPreviewKeyEvent handleRemoteKey(
+                        event = event,
+                        controller = controller,
+                        controlsShown = controlsShown,
+                        busy = panelOpen || menuOpen,
+                        onSeek = ::seekWithFeedback,
+                        onShowControls = { seekBar -> showControlsFocusing(if (seekBar) seekBarRequester else playRequester) },
+                        onInteraction = ::showControls,
+                    )
                 }
                 handleKey(
                     event = event,
@@ -407,6 +454,8 @@ private fun PlayerContent(
                         controller = controller,
                         onSeek = { controller.seekBy(it); showControls() },
                         onTogglePlay = { controller.togglePlay(); showControls() },
+                        playFocusRequester = playRequester,
+                        seekBarFocusRequester = seekBarRequester,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -418,6 +467,7 @@ private fun PlayerContent(
                     onScrubbingChange = { scrubbing = it; showControls() },
                     onCycleFit = ::cycleFit,
                     onInteraction = ::showControls,
+                    seekBarFocusRequester = seekBarRequester,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
@@ -433,7 +483,7 @@ private fun PlayerContent(
                 SidePanelOverlay(
                     open = panelOpen,
                     hazeState = hazeState,
-                    onClose = { openPanel = -1; showControls() },
+                    onClose = ::closePanel,
                     content = panel.content,
                 )
             }
@@ -461,6 +511,15 @@ private fun SidePanelOverlay(
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         )
     }
+    // TV: the remote goes into the panel as it opens.
+    val isTv = LocalIsTv.current
+    val panelRequester = remember { FocusRequester() }
+    LaunchedEffect(open) {
+        if (open && isTv) {
+            withFrameNanos { }
+            runCatching { panelRequester.requestFocus() }
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
         // Room for the episode cards, but not most of a big screen.
         val width = minOf(maxWidth * 0.92f, 480.dp)
@@ -476,14 +535,61 @@ private fun SidePanelOverlay(
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
                     .padding(12.dp)
                     .clip(GlassPanelShape)
-                    .hazeGlass(input = HazeInput.Sources(hazeState), style = rememberGlassPanelStyle())
+                    .glassOrSolid(hazeState, rememberGlassPanelStyle(), GlassPanelShape)
                     // Taps on empty parts of the panel mustn't reach the scrim or the video.
-                    .pointerInput(Unit) { detectTapGestures { } },
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .focusRequester(panelRequester)
+                    .focusGroup(),
             ) {
                 content(onClose)
             }
         }
     }
+}
+
+/**
+ * The remote on TV. With the controls hidden, OK plays or pauses, Left and Right seek, and Up or
+ * Down bring the controls up; with them showing, the D-pad moves between the buttons and OK
+ * presses one (each key keeps them up). The media keys work either way. [busy]: a menu or side
+ * panel is open and gets the keys. Returns whether the key was used up here.
+ */
+private fun handleRemoteKey(
+    event: KeyEvent,
+    controller: VideoPlayerController,
+    controlsShown: Boolean,
+    busy: Boolean,
+    onSeek: (Long) -> Unit,
+    onShowControls: (focusSeekBar: Boolean) -> Unit,
+    onInteraction: () -> Unit,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    when (event.key) {
+        Key.MediaPlayPause -> controller.togglePlay()
+        Key.MediaPlay -> if (!controller.isPlaying) controller.togglePlay()
+        Key.MediaPause -> if (controller.isPlaying) controller.togglePlay()
+        Key.MediaFastForward -> onSeek(DOUBLE_TAP_SEEK_MS)
+        Key.MediaRewind -> onSeek(-DOUBLE_TAP_SEEK_MS)
+        else -> {
+            if (busy) return false
+            if (controlsShown) {
+                onInteraction()
+                return false
+            }
+            when (event.key) {
+                Key.DirectionLeft -> onSeek(-DOUBLE_TAP_SEEK_MS)
+                Key.DirectionRight -> onSeek(DOUBLE_TAP_SEEK_MS)
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    controller.togglePlay()
+                    onShowControls(false)
+                }
+                Key.DirectionUp, Key.DirectionDown -> onShowControls(false)
+                else -> return false
+            }
+            return true
+        }
+    }
+    if (!busy) onInteraction()
+    return true
 }
 
 private fun handleKey(
