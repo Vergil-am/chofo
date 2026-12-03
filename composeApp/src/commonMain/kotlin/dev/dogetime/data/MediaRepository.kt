@@ -3,11 +3,17 @@ package dev.dogetime.data
 import dev.dogetime.domain.BrowseCategory
 import dev.dogetime.domain.CastMember
 import dev.dogetime.domain.Episode
+import dev.dogetime.domain.LatestEpisode
 import dev.dogetime.domain.MediaDetails
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.Page
 import dev.dogetime.domain.Season
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlin.time.Clock
 
 /** Single entry point for the ViewModels. Turns TMDB and Kitsu DTOs into domain models. */
 class MediaRepository(
@@ -38,6 +44,105 @@ class MediaRepository(
             MediaType.Anime -> episodesAnime(id)
             MediaType.Movie, MediaType.Tv -> api.season(id, seasonNumber).episodes.map { it.toDomain() }
         }
+
+    /**
+     * Episodes that aired in the last few days, newest first, one per show: popular TV shows from
+     * TMDB, or airing anime from Kitsu topped up with TMDB's (Kitsu's episode lists are often
+     * out of date). TMDB anime open as TV shows.
+     */
+    suspend fun latestEpisodes(type: MediaType, limit: Int = 20): List<LatestEpisode> {
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val today = isoDate(nowMs)
+        return when (type) {
+            MediaType.Anime -> latestAnimeEpisodes(isoDate(nowMs - 14 * DAY_MS), today)
+            MediaType.Tv -> {
+                // Anime gets a row of its own.
+                val shows = api.tvAiringBetween(isoDate(nowMs - 7 * DAY_MS), today).results
+                    .filterNot { it.originalLanguage == "ja" && ANIMATION_GENRE in it.genreIds }
+                latestTmdbEpisodes(shows, isoDate(nowMs - 7 * DAY_MS), today)
+            }
+            MediaType.Movie -> emptyList()
+        }
+            .sortedByDescending { it.airDate } // stable: shows on the same day stay in their order
+            .take(limit)
+    }
+
+    /** The last aired episode of each of [shows], when it aired between [from] and [today]. */
+    private suspend fun latestTmdbEpisodes(shows: List<TmdbMedia>, from: String, today: String): List<LatestEpisode> =
+        coroutineScope {
+            shows.map { show ->
+                async {
+                    val last = orNull { api.tvSummary(show.id).lastEpisodeToAir } ?: return@async null
+                    val airDate = last.airDate?.take(10)?.takeIf { it in from..today } ?: return@async null
+                    val item = show.toMediaItem(MediaType.Tv)
+                    LatestEpisode(
+                        show = item,
+                        season = last.seasonNumber,
+                        episode = last.episodeNumber,
+                        name = last.name?.takeIf { it.isNotBlank() },
+                        airDate = airDate,
+                        imageUrl = last.stillPath.toImageUrl(LATEST_STILL_SIZE) ?: item.backdropUrl,
+                    )
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+    /**
+     * Kitsu's feed of recent episodes plus the latest episode of each of the most watched airing
+     * anime, then TMDB's airing anime that Kitsu didn't have (matched by title).
+     */
+    private suspend fun latestAnimeEpisodes(from: String, today: String): List<LatestEpisode> = coroutineScope {
+        val tmdb = async {
+            val shows = orNull { api.tvAiringBetween(from, today, anime = true).results }.orEmpty()
+            shows to latestTmdbEpisodes(shows, from, today)
+        }
+        val kitsu = requireNotNull(kitsuApi) { "KitsuApi is required for anime." }
+        val feed = (0 until 3).map { page ->
+            async {
+                val res = orNull { kitsu.recentEpisodes(limit = 20, offset = page * 20) } ?: return@async emptyList()
+                val shows = res.included.filter { it.type == "anime" }.associateBy { it.id }
+                res.data.mapNotNull { ep -> ep.relationships?.media?.data?.id?.let(shows::get)?.let { it to ep } }
+            }
+        }
+        val airing = async {
+            val shows = orNull { kitsu.currentlyAiring(limit = 20).data }.orEmpty()
+            shows.map { show ->
+                async {
+                    val id = show.id.toIntOrNull() ?: return@async emptyList()
+                    orNull { kitsu.latestEpisodes(id).data }.orEmpty().map { show to it }
+                }
+            }.awaitAll().flatten()
+        }
+        val fromKitsu = (feed.awaitAll().flatten() + airing.await())
+            .mapNotNull { (show, ep) ->
+                val attrs = ep.attributes
+                val airDate = attrs.airdate?.take(10)?.takeIf { it in from..today } ?: return@mapNotNull null
+                val item = show.toMediaItem() ?: return@mapNotNull null
+                val episode = LatestEpisode(
+                    show = item,
+                    season = attrs.seasonNumber ?: 1,
+                    episode = attrs.number ?: return@mapNotNull null,
+                    name = attrs.canonicalTitle?.takeIf { it.isNotBlank() },
+                    airDate = airDate,
+                    imageUrl = attrs.thumbnail?.original ?: attrs.thumbnail?.medium ?: item.backdropUrl,
+                )
+                episode to show
+            }
+            // The newest episode of each show.
+            .groupBy { it.first.show.id }
+            .map { (_, episodes) -> episodes.maxWith(compareBy({ it.first.airDate }, { it.first.episode })) }
+
+        val kitsuTitles = fromKitsu.flatMap { (_, show) ->
+            (show.attributes.titles.values + show.attributes.canonicalTitle).mapNotNull { it?.titleKey() }
+        }.filter { it.length >= 3 }
+        val (tmdbShows, fromTmdb) = tmdb.await()
+        val tmdbTitles = tmdbShows.associate { it.id to listOfNotNull(it.name?.titleKey(), it.originalName?.titleKey()) }
+        fromKitsu.map { it.first } + fromTmdb.filterNot { ep ->
+            tmdbTitles[ep.show.id].orEmpty().any { tmdbTitle ->
+                tmdbTitle.length >= 3 && kitsuTitles.any { it.contains(tmdbTitle) || tmdbTitle.contains(it) }
+            }
+        }
+    }
 
     /** Multi-search also returns people; only movies and TV shows are kept. */
     suspend fun search(query: String, page: Int): Page<MediaItem> =
@@ -207,6 +312,23 @@ internal fun KitsuAnimeResource.toMediaItem(): MediaItem? {
         year = attrs.startDate?.take(4),
     )
 }
+
+private const val DAY_MS = 86_400_000L
+private const val ANIMATION_GENRE = 16
+private const val LATEST_STILL_SIZE = "w500"
+
+/** Lowercase letters and digits only, so "JoJo's" and "jojos" compare equal. */
+private fun String.titleKey(): String = lowercase().filter { it.isLetterOrDigit() }
+
+/** [block]'s result, or null when it fails; cancellation still goes through. */
+private suspend fun <T> orNull(block: suspend () -> T): T? =
+    try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
 private const val POSTER_SIZE = "w342"
 private const val BACKDROP_SIZE = "w780"

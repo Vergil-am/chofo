@@ -46,6 +46,27 @@ class TmdbApi(private val client: HttpClient) {
             parameter("include_image_language", "en,null")
         }
 
+    /**
+     * TV shows with an episode airing between [fromDate] and [toDate] (`YYYY-MM-DD`), most popular
+     * first. News, reality, kids, soap and talk shows are left out; [anime] keeps only Japanese
+     * animation.
+     */
+    suspend fun tvAiringBetween(fromDate: String, toDate: String, anime: Boolean = false, page: Int = 1): TmdbPage =
+        fetch("discover/tv") {
+            parameter("air_date.gte", fromDate)
+            parameter("air_date.lte", toDate)
+            parameter("sort_by", "popularity.desc")
+            parameter("without_genres", "10762,10763,10764,10766,10767")
+            if (anime) {
+                parameter("with_genres", "16")
+                parameter("with_original_language", "ja")
+            }
+            parameter("page", page)
+        }
+
+    /** A TV show's details without the extras, for its last aired episode. */
+    suspend fun tvSummary(id: Int): TmdbDetails = fetch("tv/$id") {}
+
     suspend fun season(tvId: Int, seasonNumber: Int): TmdbSeasonDetails =
         fetch("tv/$tvId/season/$seasonNumber") {}
 

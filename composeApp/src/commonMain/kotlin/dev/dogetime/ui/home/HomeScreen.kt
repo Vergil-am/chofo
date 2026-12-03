@@ -157,6 +157,21 @@ fun HomeScreen(
                     MediaRow("Your Favorites", favorites, onOpen, modifier = rowModifier)
                 }
             }
+            // Plays the episode like a Continue Watching card, from where it was left if it was started.
+            val playEpisode: (dev.dogetime.domain.LatestEpisode) -> Unit = { ep ->
+                onContinue(WatchHistoryItem(ep.show, ep.season, ep.episode, positionMs = 0, durationMs = 0, lastWatchedAt = 0))
+            }
+            if (content.latestTvEpisodes.isNotEmpty()) {
+                item {
+                    LatestEpisodesRow(
+                        title = "New Episodes",
+                        episodes = content.latestTvEpisodes,
+                        onPlay = playEpisode,
+                        onOpenShow = { onOpen(it.show) },
+                        modifier = rowModifier,
+                    )
+                }
+            }
             if (content.trendingMovies.isNotEmpty()) {
                 item {
                     val cat = remember { browseCategories(MediaType.Movie).firstOrNull { it.path == "now_playing" } ?: popularCategory }
@@ -200,6 +215,17 @@ fun HomeScreen(
                         onItemClick = onOpen,
                         modifier = rowModifier,
                         onViewAll = { onNavigateToBrowse(MediaType.Tv, popularCategory) },
+                    )
+                }
+            }
+            if (content.latestAnimeEpisodes.isNotEmpty()) {
+                item {
+                    LatestEpisodesRow(
+                        title = "New Anime Episodes",
+                        episodes = content.latestAnimeEpisodes,
+                        onPlay = playEpisode,
+                        onOpenShow = { onOpen(it.show) },
+                        modifier = rowModifier,
                     )
                 }
             }

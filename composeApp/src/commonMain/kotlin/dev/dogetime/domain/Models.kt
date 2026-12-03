@@ -70,6 +70,18 @@ data class Episode(
     val runtime: String?,
 )
 
+/** A recently aired episode of [show], for the home screen's new-episode rows. */
+data class LatestEpisode(
+    val show: MediaItem,
+    val season: Int,
+    val episode: Int,
+    val name: String?,
+    /** `YYYY-MM-DD`. */
+    val airDate: String,
+    /** The episode's still, or the show's backdrop when it has none. */
+    val imageUrl: String?,
+)
+
 data class Page<T>(
     val items: List<T>,
     val page: Int,

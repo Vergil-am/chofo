@@ -80,6 +80,28 @@ class KitsuApi(private val client: HttpClient) {
             parameter("sort", "number")
         }.body()
 
+    /** Episodes across all anime, latest air date first (some are dated in the future). */
+    suspend fun recentEpisodes(limit: Int = 20, offset: Int = 0): KitsuEpisodeListResponse =
+        client.get("$KITSU_BASE_URL/episodes") {
+            header("User-Agent", "Mozilla/5.0")
+            header("Accept", "application/vnd.api+json")
+            parameter("sort", "-airdate")
+            parameter("include", "media")
+            parameter("page[limit]", limit.coerceAtMost(20))
+            parameter("page[offset]", offset)
+        }.body()
+
+    /** One anime's episodes, latest air date first; episodes without a date are left out. */
+    suspend fun latestEpisodes(kitsuId: Int, limit: Int = 3): KitsuEpisodeListResponse =
+        client.get("$KITSU_BASE_URL/episodes") {
+            header("User-Agent", "Mozilla/5.0")
+            header("Accept", "application/vnd.api+json")
+            parameter("filter[mediaId]", kitsuId)
+            parameter("filter[mediaType]", "Anime")
+            parameter("sort", "-airdate")
+            parameter("page[limit]", limit.coerceAtMost(20))
+        }.body()
+
     suspend fun genres(kitsuId: Int): KitsuGenreListResponse =
         client.get("$KITSU_BASE_URL/anime/$kitsuId/genres") {
             header("User-Agent", "Mozilla/5.0")
@@ -147,12 +169,31 @@ data class KitsuImage(
 @Serializable
 data class KitsuEpisodeListResponse(
     val data: List<KitsuEpisodeResource> = emptyList(),
+    /** The episodes' shows, when asked for with `include=media`. */
+    val included: List<KitsuAnimeResource> = emptyList(),
 )
 
 @Serializable
 data class KitsuEpisodeResource(
     val id: String,
     val attributes: KitsuEpisodeAttributes,
+    val relationships: KitsuEpisodeRelationships? = null,
+)
+
+@Serializable
+data class KitsuEpisodeRelationships(
+    val media: KitsuRelationship? = null,
+)
+
+@Serializable
+data class KitsuRelationship(
+    val data: KitsuResourceId? = null,
+)
+
+@Serializable
+data class KitsuResourceId(
+    val type: String,
+    val id: String,
 )
 
 @Serializable

@@ -10,6 +10,7 @@ import dev.dogetime.core.ViewModel
 import dev.dogetime.data.FavoritesRepository
 import dev.dogetime.data.MediaRepository
 import dev.dogetime.data.WatchHistoryRepository
+import dev.dogetime.domain.LatestEpisode
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.WatchHistoryItem
@@ -34,21 +35,27 @@ data class HomeContent(
     val trendingTv: List<MediaItem> = emptyList(),
     val trendingAnime: List<MediaItem> = emptyList(),
     val popularAnime: List<MediaItem> = emptyList(),
+    val latestTvEpisodes: List<LatestEpisode> = emptyList(),
+    val latestAnimeEpisodes: List<LatestEpisode> = emptyList(),
     val isLoadingPopularMovies: Boolean = false,
     val isLoadingPopularTv: Boolean = false,
     val isLoadingTrendingMovies: Boolean = false,
     val isLoadingTrendingTv: Boolean = false,
     val isLoadingTrendingAnime: Boolean = false,
     val isLoadingPopularAnime: Boolean = false,
+    val isLoadingLatestTvEpisodes: Boolean = false,
+    val isLoadingLatestAnimeEpisodes: Boolean = false,
     val globalError: String? = null,
 ) {
     val isAnyLoading: Boolean
         get() = isLoadingPopularMovies || isLoadingPopularTv || isLoadingTrendingMovies ||
-            isLoadingTrendingTv || isLoadingTrendingAnime || isLoadingPopularAnime
+            isLoadingTrendingTv || isLoadingTrendingAnime || isLoadingPopularAnime ||
+            isLoadingLatestTvEpisodes || isLoadingLatestAnimeEpisodes
 
     val hasAnyContent: Boolean
         get() = popularMovies.isNotEmpty() || popularTv.isNotEmpty() || trendingMovies.isNotEmpty() ||
-            trendingTv.isNotEmpty() || trendingAnime.isNotEmpty() || popularAnime.isNotEmpty()
+            trendingTv.isNotEmpty() || trendingAnime.isNotEmpty() || popularAnime.isNotEmpty() ||
+            latestTvEpisodes.isNotEmpty() || latestAnimeEpisodes.isNotEmpty()
 }
 
 /** How many titles the hero pages through. */
@@ -167,6 +174,8 @@ class HomeViewModel(
             isLoadingTrendingTv = true,
             isLoadingTrendingAnime = true,
             isLoadingPopularAnime = true,
+            isLoadingLatestTvEpisodes = true,
+            isLoadingLatestAnimeEpisodes = true,
         )
 
         // Launch each fetch in its own independent coroutine so it renders as soon as it arrives
@@ -248,6 +257,36 @@ class HomeViewModel(
             } catch (e: Exception) {
                 println("Failed to load popular anime: ${e.message}")
                 _state.update { it.copy(isLoadingPopularAnime = false) }
+                checkAllFailed()
+            }
+        }
+
+        loadLatestEpisodes()
+    }
+
+    private fun loadLatestEpisodes() {
+        scope.launch {
+            try {
+                val episodes = repository.latestEpisodes(MediaType.Tv)
+                _state.update { it.copy(latestTvEpisodes = episodes, isLoadingLatestTvEpisodes = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("Failed to load latest TV episodes: ${e.message}")
+                _state.update { it.copy(isLoadingLatestTvEpisodes = false) }
+                checkAllFailed()
+            }
+        }
+
+        scope.launch {
+            try {
+                val episodes = repository.latestEpisodes(MediaType.Anime)
+                _state.update { it.copy(latestAnimeEpisodes = episodes, isLoadingLatestAnimeEpisodes = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("Failed to load latest anime episodes: ${e.message}")
+                _state.update { it.copy(isLoadingLatestAnimeEpisodes = false) }
                 checkAllFailed()
             }
         }

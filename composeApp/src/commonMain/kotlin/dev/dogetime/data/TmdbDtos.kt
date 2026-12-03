@@ -26,6 +26,9 @@ data class TmdbMedia(
     @SerialName("first_air_date") val firstAirDate: String? = null,
     @SerialName("vote_average") val voteAverage: Double = 0.0,
     @SerialName("media_type") val mediaType: String? = null,
+    @SerialName("genre_ids") val genreIds: List<Int> = emptyList(),
+    @SerialName("original_language") val originalLanguage: String? = null,
+    @SerialName("original_name") val originalName: String? = null,
 )
 
 @Serializable
@@ -55,6 +58,8 @@ data class TmdbDetails(
     @SerialName("imdb_id") val imdbId: String? = null,
     @SerialName("external_ids") val externalIds: TmdbExternalIds? = null,
     val images: TmdbImages? = null,
+    /** TV only: the most recent episode that has aired. */
+    @SerialName("last_episode_to_air") val lastEpisodeToAir: TmdbEpisode? = null,
 )
 
 @Serializable
