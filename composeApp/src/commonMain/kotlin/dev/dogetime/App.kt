@@ -1,5 +1,6 @@
 package dev.dogetime
 
+import dev.dogetime.ui.components.GlassIconButton
 import kotlinx.coroutines.delay
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.dogetime.ui.stats.StatsScreen
@@ -354,6 +355,7 @@ private fun AppContent() {
                                             },
                                             modifier = destModifier,
                                             bottomInset = bottomInset,
+                                            onBack = { navigator.back() },
                                         )
                                         is Destination.Details -> DetailsScreen(
                                             type = targetDestination.type,
@@ -446,7 +448,7 @@ private fun AppContent() {
                                 onSelect = navigator::selectTab,
                                 hazeState = hazeState,
                                 isVertical = true,
-                                // Phones in landscape are short: tighter tabs so all five fit.
+                                // Phones in landscape are short: tighter tabs so all of them fit.
                                 compact = isShort,
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
@@ -470,6 +472,26 @@ private fun AppContent() {
                                     .padding(bottom = innerPadding.calculateBottomPadding() + NavBarMargin),
                             )
                         }
+                    }
+
+                    // Settings: a gear floating at the top right of the tab screens themselves, not
+                    // over the pages opened from them.
+                    if (navigator.entries.size == 1 && current != Destination.Settings) {
+                        GlassIconButton(
+                            icon = SettingsIcon,
+                            contentDescription = "Settings",
+                            onClick = { navigator.open(Destination.Settings) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .then(
+                                    if (isTv) {
+                                        Modifier.padding(top = TvOverscanVertical, end = TvOverscanHorizontal)
+                                    } else {
+                                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))
+                                    },
+                                )
+                                .padding(top = 10.dp, end = 12.dp),
+                        )
                     }
 
                     if (showSignIn) {

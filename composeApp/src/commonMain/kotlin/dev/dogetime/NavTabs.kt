@@ -85,7 +85,8 @@ private val LibraryIcon = lineIcon("Library") {
     close()
 }
 
-private val SettingsIcon = lineIcon("Settings") {
+/** The gear: Settings opens from a floating button at the top right, not from a tab. */
+internal val SettingsIcon = lineIcon("Settings") {
     // Sliders / settings icon
     moveTo(4f, 6f)
     lineTo(20f, 6f)
@@ -108,5 +109,4 @@ internal val tabs = listOf(
     Tab(Destination.Browse, "Browse", BrowseIcon),
     Tab(Destination.Search, "Search", SearchIcon),
     Tab(Destination.Library, "Library", LibraryIcon),
-    Tab(Destination.Settings, "Settings", SettingsIcon),
 )

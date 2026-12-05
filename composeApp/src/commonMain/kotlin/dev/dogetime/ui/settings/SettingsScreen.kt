@@ -1,5 +1,14 @@
 package dev.dogetime.ui.settings
 
+import dev.dogetime.ui.details.BackArrow
+import dev.dogetime.ui.components.restorableFocus
+import dev.dogetime.ui.components.focusRing
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +40,8 @@ fun SettingsScreen(
     plugins: dev.dogetime.plugins.PluginManager? = null, // nuvio-plugins
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
+    /** Settings opens on top of a tab (from its gear button): back to it. */
+    onBack: (() -> Unit)? = null,
 ) {
     val scrollState = rememberScrollState()
     val updateStatus by viewModel.updateStatus.collectAsState()
@@ -44,12 +55,21 @@ fun SettingsScreen(
     ) {
         Spacer(Modifier.height(20.dp))
 
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.offset(x = (-12).dp).focusRing(CircleShape).restorableFocus("settings/back"),
+                ) { Icon(BackArrow, contentDescription = "Back", tint = MaterialTheme.colorScheme.onBackground) }
+            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = if (onBack != null) Modifier.offset(x = (-8).dp) else Modifier,
+            )
+        }
         Text(
             text = "Preferences and application customization",
             style = MaterialTheme.typography.bodyMedium,
