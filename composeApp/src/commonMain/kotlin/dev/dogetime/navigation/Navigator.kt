@@ -25,6 +25,9 @@ sealed interface Destination {
     data object Library : Destination
     @Serializable
     data object Settings : Destination
+    /** The daily streak and what the user watched, opened from Library. */
+    @Serializable
+    data object Stats : Destination
     @Serializable
     data class Details(
         val type: MediaType,

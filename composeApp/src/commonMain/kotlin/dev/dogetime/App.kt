@@ -1,5 +1,8 @@
 package dev.dogetime
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalWindowInfo
+import dev.dogetime.ui.stats.StatsScreen
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -126,6 +129,16 @@ private fun AppContent() {
         }
 
         val navigator = rememberNavigator()
+        // Library › Stats. Today counts for the streak while the app is in use: when its window
+        // gets focus, and every few minutes after, so a TV left on past midnight counts the new day.
+        val stats by remember { container.stats.observe() }.collectAsState(initial = null)
+        val windowFocused = LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(windowFocused) {
+            while (windowFocused) {
+                container.stats.recordToday()
+                delay(5 * 60_000L)
+            }
+        }
         val appUiScope = rememberCoroutineScope()
         var offlineLookup by remember { mutableStateOf<Job?>(null) }
 
@@ -314,6 +327,15 @@ private fun AppContent() {
                                             onPlayDownload = { item ->
                                                 navigator.open(Destination.OfflineWatch(item))
                                             },
+                                            modifier = destModifier,
+                                            bottomInset = bottomInset,
+                                            stats = stats,
+                                            onOpenStats = { navigator.open(Destination.Stats) },
+                                        )
+                                        Destination.Stats -> StatsScreen(
+                                            summary = stats,
+                                            onBack = { navigator.back() },
+                                            onOpen = openDetails,
                                             modifier = destModifier,
                                             bottomInset = bottomInset,
                                         )

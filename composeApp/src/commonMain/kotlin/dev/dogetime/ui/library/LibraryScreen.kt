@@ -1,5 +1,7 @@
 package dev.dogetime.ui.library
 
+import dev.dogetime.domain.StatsSummary
+import dev.dogetime.ui.stats.StatsCard
 import dev.dogetime.ui.components.focusRing
 import dev.dogetime.ui.components.restorableFocus
 import androidx.compose.foundation.background
@@ -62,6 +64,8 @@ fun LibraryScreen(
     onPlayDownload: (DownloadItem) -> Unit,
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
+    stats: StatsSummary? = null,
+    onOpenStats: () -> Unit = {},
 ) {
     val section by viewModel.section.collectAsState()
     val openKey by viewModel.openGroup.collectAsState()
@@ -89,6 +93,7 @@ fun LibraryScreen(
             style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp),
         )
+        StatsCard(stats, onClick = onOpenStats, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

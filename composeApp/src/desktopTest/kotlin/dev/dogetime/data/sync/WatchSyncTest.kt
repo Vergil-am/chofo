@@ -7,7 +7,9 @@ import dev.dogetime.data.WatchlistRepository
 import dev.dogetime.domain.RememberedStream
 import dev.dogetime.domain.WatchStatus
 import kotlinx.coroutines.flow.first
+import dev.dogetime.data.local.ActivityDayEntity
 import dev.dogetime.data.local.AppDatabase
+import dev.dogetime.domain.streakOf
 import dev.dogetime.data.local.WatchHistoryEntity
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
@@ -87,7 +89,10 @@ class WatchSyncIntegrationTest {
         val watchlist = WatchlistRepository(db.watchlistDao())
         val accounts = AccountRepository(api, db.preferenceDao(), scope)
         // Long delays: the test runs every sync itself.
-        val sync = WatchSync(api, accounts, db.watchHistoryDao(), db.preferenceDao(), null, scope, urgentDelayMs = 3_600_000, watchlist = db.watchlistDao())
+        val sync = WatchSync(
+            api, accounts, db.watchHistoryDao(), db.preferenceDao(), null, scope, urgentDelayMs = 3_600_000,
+            watchlist = db.watchlistDao(), activityDays = db.activityDayDao(),
+        )
             .also {
                 history.listener = it
                 watchlist.listener = it
@@ -206,6 +211,32 @@ class WatchSyncIntegrationTest {
         assertEquals(listOf(movie.id to WatchStatus.Completed), laptop.watchlist.observeAll().first().map { it.item.id to it.status })
         // Nothing left to send once the server has it all.
         assertTrue(phone.db.watchlistDao().pending().isEmpty())
+    }
+
+    @Test
+    fun theDaysOpenedFollowTheUserForTheStreak() = live {
+        val username = "app_${Random.nextInt(1_000_000)}"
+        val phone = Device()
+        val laptop = Device()
+        phone.accounts.awaitLoaded()
+        laptop.accounts.awaitLoaded()
+
+        // Opened on the phone on two days before signing in: they go up at the first sync.
+        phone.db.activityDayDao().insert(ActivityDayEntity("2026-12-03", pending = true))
+        phone.db.activityDayDao().insert(ActivityDayEntity("2026-12-04", pending = true))
+        phone.accounts.signUp(username, "$username@chofo.test", "password123")
+        phone.syncNow()
+        assertTrue(phone.db.activityDayDao().pending().isEmpty())
+
+        // The laptop was opened the next day: signing in merges both devices' days.
+        laptop.db.activityDayDao().insert(ActivityDayEntity("2026-12-05", pending = true))
+        laptop.accounts.signIn(username, "password123")
+        laptop.syncNow()
+        phone.syncNow()
+        val all = listOf("2026-12-03", "2026-12-04", "2026-12-05")
+        assertEquals(all, laptop.db.activityDayDao().observeDays().first())
+        assertEquals(all, phone.db.activityDayDao().observeDays().first())
+        assertEquals(3, streakOf(phone.db.activityDayDao().observeDays().first(), "2026-12-05").current)
     }
 
     @Test

@@ -3,6 +3,8 @@ package dev.dogetime.data.sync
 import dev.dogetime.data.MediaRepository
 import dev.dogetime.data.WatchHistoryListener
 import dev.dogetime.data.WatchlistListener
+import dev.dogetime.data.local.ActivityDayDao
+import dev.dogetime.data.local.ActivityDayEntity
 import dev.dogetime.data.local.WatchlistDao
 import dev.dogetime.data.local.WatchlistEntity
 import dev.dogetime.domain.RememberedStream
@@ -72,6 +74,8 @@ class WatchSync(
     private val minPullIntervalMs: Long = 60_000,
     /** The watchlist, synced the same way. Null leaves lists alone. */
     private val watchlist: WatchlistDao? = null,
+    /** The days the app was opened (the streak), shared with the account. Null leaves them alone. */
+    private val activityDays: ActivityDayDao? = null,
 ) : WatchHistoryListener, WatchlistListener {
 
     private val _status = MutableStateFlow(SyncStatus())
@@ -128,7 +132,14 @@ class WatchSync(
     private suspend fun hasUnsentChanges(): Boolean =
         queueMutex.withLock { readDeletes().isNotEmpty() } ||
             dao.changedSince(readLong(KEY_PUSHED_UP_TO)).isNotEmpty() ||
-            watchlist?.hasPending() == true
+            watchlist?.hasPending() == true ||
+            activityDays?.hasPending() == true
+
+    /** The app was opened on a day it hadn't been yet: send it, so the streak counts it everywhere. */
+    fun onActivityDay() {
+        if (accounts.account.value == null) return
+        schedule(urgentDelayMs)
+    }
 
     override fun onWatchlistChanged() {
         if (accounts.account.value == null) return
@@ -172,6 +183,15 @@ class WatchSync(
             watchlist?.let {
                 pushWatchlist(account.token, it)
                 pullWatchlist(account.token, it)
+            }
+            activityDays?.let {
+                try {
+                    pushDays(account.token, it)
+                    pullDays(account.token, it)
+                } catch (e: ChofoApiException) {
+                    // A server from before streaks: the days wait on this device until it has them.
+                    if (e.status != 404) throw e
+                }
             }
             lastPullAt = now()
             _status.value = SyncStatus(lastSyncedAt = now())
@@ -264,6 +284,32 @@ class WatchSync(
             page.items.forEach { applyRemoteList(lists, it) }
             cursor = page.nextCursor
             writeLong(KEY_LISTS_CURSOR, cursor)
+            if (!page.hasMore) break
+        }
+    }
+
+    // ---------------------------------------------------------------- Activity days
+
+    private suspend fun pushDays(token: String, days: ActivityDayDao) {
+        for (chunk in days.pending().chunked(500)) {
+            try {
+                api.putActivityDays(token, chunk)
+            } catch (e: ChofoApiException) {
+                // A day the server refuses (a wrong device clock) would never go through.
+                if (e.status != 400) throw e
+            }
+            days.markSent(chunk)
+        }
+    }
+
+    private suspend fun pullDays(token: String, days: ActivityDayDao) {
+        var cursor = readLong(KEY_DAYS_CURSOR)
+        while (true) {
+            val page = api.activityDays(token, cursor)
+            // A day this device already has (sent or not) stays as it is.
+            page.items.forEach { days.insert(ActivityDayEntity(it.day, pending = false)) }
+            cursor = page.nextCursor
+            writeLong(KEY_DAYS_CURSOR, cursor)
             if (!page.hasMore) break
         }
     }
@@ -409,12 +455,13 @@ class WatchSync(
         if (read(KEY_SYNC_USER) == userId) return
         clearSyncState()
         watchlist?.markAllPending()
+        activityDays?.markAllPending()
         prefs.upsert(PreferenceEntity(KEY_SYNC_USER, userId))
     }
 
     private suspend fun clearSyncState() {
         scheduled?.cancel()
-        listOf(KEY_SYNC_USER, KEY_CURSOR, KEY_PUSHED_UP_TO, KEY_PENDING_DELETES, KEY_LISTS_CURSOR).forEach { prefs.delete(it) }
+        listOf(KEY_SYNC_USER, KEY_CURSOR, KEY_PUSHED_UP_TO, KEY_PENDING_DELETES, KEY_LISTS_CURSOR, KEY_DAYS_CURSOR).forEach { prefs.delete(it) }
         _status.value = SyncStatus()
         lastPullAt = 0
     }
@@ -441,6 +488,7 @@ class WatchSync(
         const val KEY_PUSHED_UP_TO = "sync_pushed_up_to"
         const val KEY_PENDING_DELETES = "sync_pending_deletes"
         const val KEY_LISTS_CURSOR = "sync_lists_cursor"
+        const val KEY_DAYS_CURSOR = "sync_days_cursor"
         val json = Json { ignoreUnknownKeys = true }
     }
 }

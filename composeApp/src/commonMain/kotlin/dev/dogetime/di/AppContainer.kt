@@ -22,6 +22,7 @@ import dev.dogetime.plugins.PluginEnvironment // nuvio-plugins
 import dev.dogetime.plugins.PluginManager // nuvio-plugins
 import dev.dogetime.plugins.createPluginEngine // nuvio-plugins
 import dev.dogetime.data.UpdateChecker
+import dev.dogetime.data.StatsRepository
 import dev.dogetime.data.WatchHistoryRepository
 import dev.dogetime.data.WatchlistRepository
 import dev.dogetime.data.NextEpisodeFinder
@@ -83,9 +84,15 @@ class AppContainer {
         media = repository,
         appScope = appScope,
         watchlist = database.watchlistDao(),
+        activityDays = database.activityDayDao(),
     ).also {
         watchHistory.listener = it
         watchlist.listener = it
+    }
+
+    /** What the user finished, and their daily streak (Library › Stats). */
+    val stats: StatsRepository = StatsRepository(database.watchLogDao(), database.activityDayDao()).also {
+        it.onNewDay = watchSync::onActivityDay
     }
 
     val downloadRepository: DownloadRepository = DownloadRepository(database.downloadDao())

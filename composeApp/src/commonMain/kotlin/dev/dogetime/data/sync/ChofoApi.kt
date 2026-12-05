@@ -112,6 +112,16 @@ data class ApiListEntry(
     val rev: Long,
 )
 
+/** A day (YYYY-MM-DD, the device's local day) on which the app was opened, for the streak. */
+@Serializable
+data class ApiActivityDay(val day: String, val rev: Long)
+
+@Serializable
+private data class DaysBody(val days: List<String>)
+
+@Serializable
+private data class DaysResponse(val items: List<ApiActivityDay>)
+
 @Serializable
 data class ApiPage<T>(
     val items: List<T>,
@@ -228,6 +238,22 @@ class ChofoApi(
             parameter("deleted_at", deletedAt)
         }
     }
+
+    /** Days the app was opened, on any of the account's devices, added since [since]. */
+    suspend fun activityDays(token: String, since: Long, limit: Int = 500): ApiPage<ApiActivityDay> =
+        call(HttpMethod.Get, "activity/days") {
+            bearerAuth(token)
+            parameter("since", since)
+            parameter("limit", limit)
+        }
+
+    /** Adds days the app was opened; days the account already has are kept. At most 500. */
+    suspend fun putActivityDays(token: String, days: List<String>): List<ApiActivityDay> =
+        call<DaysResponse>(HttpMethod.Put, "activity/days") {
+            bearerAuth(token)
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(DaysBody(days)))
+        }.items
 
     private suspend inline fun <reified T> call(
         method: HttpMethod,

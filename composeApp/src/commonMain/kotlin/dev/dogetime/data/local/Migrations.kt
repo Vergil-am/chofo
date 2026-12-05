@@ -85,4 +85,30 @@ internal val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
-internal val ALL_MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+/**
+ * v7 added watch_log (finished movies and episodes, for stats) and activity_days (the daily
+ * streak). The log starts with everything already finished in the history, and its triggers
+ * keep it filled from then on.
+ */
+internal val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `watch_log` (`watchKey` TEXT NOT NULL, `id` INTEGER NOT NULL, `type` TEXT NOT NULL, " +
+                "`title` TEXT NOT NULL, `posterUrl` TEXT, `season` INTEGER, `episode` INTEGER, `durationMs` INTEGER NOT NULL, " +
+                "`finishedAt` INTEGER NOT NULL, PRIMARY KEY(`watchKey`))",
+        )
+        connection.execSQL(
+            "CREATE TABLE IF NOT EXISTS `activity_days` (`day` TEXT NOT NULL, `pending` INTEGER NOT NULL, PRIMARY KEY(`day`))",
+        )
+        // 0.9 is FINISHED_FRACTION, as in the triggers.
+        connection.execSQL(
+            "INSERT OR IGNORE INTO `watch_log` (`watchKey`, `id`, `type`, `title`, `posterUrl`, `season`, `episode`, `durationMs`, `finishedAt`) " +
+                "SELECT `watchKey`, `id`, `type`, `title`, `posterUrl`, `season`, `episode`, `durationMs`, `lastWatchedAt` " +
+                "FROM `watch_history` WHERE `durationMs` > 0 AND `positionMs` >= `durationMs` * 0.9",
+        )
+        WATCH_LOG_TRIGGERS.forEach(connection::execSQL)
+    }
+}
+
+internal val ALL_MIGRATIONS: Array<Migration> =
+    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)

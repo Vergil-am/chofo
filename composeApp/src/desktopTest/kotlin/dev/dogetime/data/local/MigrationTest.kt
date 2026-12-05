@@ -38,7 +38,7 @@ class MigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(6, ALL_MIGRATIONS.toList()).use { db ->
+        helper.runMigrationsAndValidate(7, ALL_MIGRATIONS.toList()).use { db ->
             assertEquals(listOf("Fight Club"), db.strings("SELECT title FROM favorites"))
         }
     }
@@ -91,6 +91,25 @@ class MigrationTest {
             assertEquals(listOf("Fight Club"), db.strings("SELECT title FROM downloads"))
             db.execSQL("INSERT INTO preferences (`key`, value) VALUES ('theme', 'mocha')")
             assertEquals(listOf("mocha"), db.strings("SELECT value FROM preferences"))
+        }
+    }
+
+    @Test
+    fun migrate6To7LogsFinishedHistoryAndKeepsLogging() {
+        val row = "INSERT INTO watch_history (watchKey, id, type, title, overview, posterUrl, backdropUrl, rating, year, " +
+            "season, episode, positionMs, durationMs, lastWatchedAt, stream) VALUES "
+        helper.createDatabase(6).use { db ->
+            db.execSQL("$row ('Movie:550', 550, 'Movie', 'Fight Club', '', NULL, NULL, 8.4, '1999', NULL, NULL, 7900000, 8000000, 1000, NULL)")
+            db.execSQL("$row ('Tv:1399:1:1', 1399, 'Tv', 'GoT', '', NULL, NULL, 8.5, '2011', 1, 1, 600000, 3000000, 2000, NULL)")
+        }
+
+        helper.runMigrationsAndValidate(7, listOf(MIGRATION_6_7)).use { db ->
+            // Only the finished one was in the history's past.
+            assertEquals(listOf("Movie:550"), db.strings("SELECT watchKey FROM watch_log"))
+            // From now on, finishing anything logs it, and taking it off the history keeps it.
+            db.execSQL("UPDATE watch_history SET positionMs = 2900000, lastWatchedAt = 3000 WHERE watchKey = 'Tv:1399:1:1'")
+            db.execSQL("DELETE FROM watch_history")
+            assertEquals(listOf("Movie:550", "Tv:1399:1:1"), db.strings("SELECT watchKey FROM watch_log ORDER BY finishedAt"))
         }
     }
 
