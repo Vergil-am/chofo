@@ -31,7 +31,7 @@ import dev.dogetime.AppTheme
 fun SettingsScreen(
     currentTheme: AppTheme,
     onThemeSelect: (AppTheme) -> Unit,
-    torrentBufferMb: Int,
+    torrentBufferSeconds: Int,
     onTorrentBufferChange: (Int) -> Unit,
     viewModel: SettingsViewModel,
     accountViewModel: dev.dogetime.ui.account.AccountViewModel,
@@ -83,7 +83,7 @@ fun SettingsScreen(
         StreamAddonsSection(viewModel = streamAddonsViewModel)
         plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it) } // nuvio-plugins
 
-        PlaybackSection(torrentBufferMb, onTorrentBufferChange)
+        PlaybackSection(torrentBufferSeconds, onTorrentBufferChange)
         Spacer(Modifier.height(36.dp))
         ThemeSection(currentTheme, onThemeSelect)
         Spacer(Modifier.height(36.dp))

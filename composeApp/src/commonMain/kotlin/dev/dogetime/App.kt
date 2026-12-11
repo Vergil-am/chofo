@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.material3.LocalRippleConfiguration
 import dev.dogetime.core.isTelevision
+import dev.dogetime.data.PreferencesRepository
 import dev.dogetime.ui.components.FocusMemory
 import dev.dogetime.ui.components.LocalFocusMemory
 import dev.dogetime.ui.components.LocalIsTv
@@ -109,7 +110,8 @@ private fun AppContent() {
     }.collectAsState(initial = null)
     val currentTheme = savedTheme ?: return
     val selectTheme = { theme: AppTheme -> container.preferences.setThemeId(theme.id) }
-    val torrentBufferMb by remember { container.preferences.observeTorrentBufferMb() }.collectAsState(initial = 0)
+    val torrentBufferSeconds by remember { container.preferences.observeTorrentBufferSeconds() }
+        .collectAsState(initial = PreferencesRepository.DEFAULT_TORRENT_BUFFER_SECONDS)
     val isTv = remember { isTelevision() }
 
     ChofoTheme(
@@ -343,8 +345,8 @@ private fun AppContent() {
                                         Destination.Settings -> SettingsScreen(
                                             currentTheme = currentTheme,
                                             onThemeSelect = selectTheme,
-                                            torrentBufferMb = torrentBufferMb,
-                                            onTorrentBufferChange = container.preferences::setTorrentBufferMb,
+                                            torrentBufferSeconds = torrentBufferSeconds,
+                                            onTorrentBufferChange = container.preferences::setTorrentBufferSeconds,
                                             viewModel = settingsViewModel,
                                             accountViewModel = accountViewModel,
                                             streamAddonsViewModel = streamAddonsViewModel,
@@ -392,7 +394,7 @@ private fun AppContent() {
                                             },
                                             target = targetDestination.target,
                                             title = targetDestination.title,
-                                            torrentBufferMb = torrentBufferMb,
+                                            torrentBufferSeconds = torrentBufferSeconds,
                                             // "Start from the beginning" applies to the first player only, not
                                             // after a change of source mid-way.
                                             createPlayerViewModel = remember(targetDestination) {

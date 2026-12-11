@@ -93,7 +93,16 @@ data class WatchUiState(
     val noStreamSources: Boolean = false,
     /** The show's episodes, for the player's episode panel. Untouched for movies. */
     val episodePanel: EpisodePanelState = EpisodePanelState(),
+    /** The title's logo and runtime, for the buffering screen. Null until looked up (or if that fails). */
+    val art: TitleArt? = null,
 )
+
+/** What the buffering screen needs of the title: its logo, and its runtime to size the buffer by. */
+data class TitleArt(val logoUrl: String?, val runtimeMinutes: Int?)
+
+/** "118 min" or "45 min per episode" as minutes. */
+internal fun runtimeMinutes(runtime: String?): Int? =
+    runtime?.trim()?.takeWhile { it.isDigit() }?.toIntOrNull()?.takeIf { it > 0 }
 
 /** Every installed stream add-on, listed together as one provider. */
 internal val TorrentsProvider = StreamAddon(id = "torrents", name = "Torrents", baseUrl = "")
@@ -238,6 +247,15 @@ class WatchViewModel(
                 resumeLastStream -> continueWithPreviousStream(key)
                 // From the title's page: straight to the stream list, of the add-on used last time.
                 else -> openDefaultTorrents(remembered?.addonId)
+            }
+        }
+        media?.let { repository ->
+            scope.launch {
+                val key = historyKey()
+                val details = runForUiState { repository.details(key.type, key.id) }
+                if (details is UiState.Success) {
+                    _state.update { it.copy(art = TitleArt(details.data.logoUrl, runtimeMinutes(details.data.runtime))) }
+                }
             }
         }
         scope.launch {

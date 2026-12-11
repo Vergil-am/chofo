@@ -88,8 +88,8 @@ fun WatchScreen(
     modifier: Modifier = Modifier,
     backdropUrl: String? = null,
     mediaItem: MediaItem? = null,
-    /** How many MB of a torrent to download before playback starts; 0 starts straight away. */
-    torrentBufferMb: Int = 0,
+    /** How many seconds of a torrent's video to download before playback starts; 0 starts straight away. */
+    torrentBufferSeconds: Int = 0,
     /** Plays another episode of the show, picked in the player's panel, with its title. */
     onPlayEpisode: ((target: WatchTarget.Episode, title: String) -> Unit)? = null,
 ) {
@@ -162,7 +162,9 @@ fun WatchScreen(
                 target = target,
                 mediaItem = mediaItem,
                 createPlayerViewModel = createPlayerViewModel,
-                bufferMb = torrentBufferMb,
+                bufferSeconds = torrentBufferSeconds,
+                runtimeMinutes = state.art?.runtimeMinutes,
+                logoUrl = state.art?.logoUrl,
                 sidePanels = sidePanels,
             )
         }

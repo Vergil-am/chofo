@@ -19,11 +19,12 @@ class PreferencesRepository(
     /** Saves the selected theme. */
     fun setThemeId(id: String) = save(KEY_THEME, id, "the theme")
 
-    /** How many MB of a torrent to download before playback starts; 0 starts straight away. */
-    fun observeTorrentBufferMb(): Flow<Int> =
-        dao.observe(KEY_TORRENT_BUFFER).map { it?.toIntOrNull()?.takeIf { mb -> mb in TORRENT_BUFFER_OPTIONS_MB } ?: 0 }
+    /** How many seconds of a torrent's video to download before playback starts; 0 starts straight away. */
+    fun observeTorrentBufferSeconds(): Flow<Int> = dao.observe(KEY_TORRENT_BUFFER).map {
+        it?.toIntOrNull()?.takeIf { s -> s in TORRENT_BUFFER_OPTIONS_SECONDS } ?: DEFAULT_TORRENT_BUFFER_SECONDS
+    }
 
-    fun setTorrentBufferMb(mb: Int) = save(KEY_TORRENT_BUFFER, mb.toString(), "the torrent buffer")
+    fun setTorrentBufferSeconds(seconds: Int) = save(KEY_TORRENT_BUFFER, seconds.toString(), "the torrent buffer")
 
     /** Runs on the app scope, so it finishes even if the screen closes. */
     private fun save(key: String, value: String, what: String) {
@@ -40,9 +41,12 @@ class PreferencesRepository(
 
     companion object {
         private const val KEY_THEME = "theme"
-        private const val KEY_TORRENT_BUFFER = "torrent_buffer_mb"
+        // A new key: the old MB setting ("torrent_buffer_mb") doesn't carry over.
+        private const val KEY_TORRENT_BUFFER = "torrent_buffer_seconds"
 
-        /** The buffer sizes offered in Settings, in MB; 0 is off. */
-        val TORRENT_BUFFER_OPTIONS_MB = listOf(0, 10, 25, 50, 100)
+        const val DEFAULT_TORRENT_BUFFER_SECONDS = 15
+
+        /** The buffer lengths offered in Settings, in seconds of video; 0 is off. */
+        val TORRENT_BUFFER_OPTIONS_SECONDS = listOf(0, 10, 15, 30, 60)
     }
 }

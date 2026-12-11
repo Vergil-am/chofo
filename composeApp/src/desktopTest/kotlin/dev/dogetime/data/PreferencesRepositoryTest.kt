@@ -22,19 +22,21 @@ class PreferencesRepositoryTest {
     fun tearDown() = db.close()
 
     @Test
-    fun torrentBufferIsOffUntilSet() = runBlocking {
-        assertEquals(0, preferences.observeTorrentBufferMb().first())
-        preferences.setTorrentBufferMb(25)
+    fun torrentBufferIsFifteenSecondsUntilSet() = runBlocking {
+        assertEquals(15, preferences.observeTorrentBufferSeconds().first())
+        preferences.setTorrentBufferSeconds(30)
         // Saved on the app scope, so wait for it to land.
-        withTimeout(5_000) { preferences.observeTorrentBufferMb().first { it == 25 } }
+        withTimeout(5_000) { preferences.observeTorrentBufferSeconds().first { it == 30 } }
+        preferences.setTorrentBufferSeconds(0)
+        withTimeout(5_000) { preferences.observeTorrentBufferSeconds().first { it == 0 } }
         Unit
     }
 
     @Test
-    fun unknownSavedBufferIsOff() = runBlocking {
-        db.preferenceDao().upsert(PreferenceEntity("torrent_buffer_mb", "33"))
-        assertEquals(0, preferences.observeTorrentBufferMb().first())
-        db.preferenceDao().upsert(PreferenceEntity("torrent_buffer_mb", "lots"))
-        assertEquals(0, preferences.observeTorrentBufferMb().first())
+    fun unknownSavedBufferIsTheDefault() = runBlocking {
+        db.preferenceDao().upsert(PreferenceEntity("torrent_buffer_seconds", "33"))
+        assertEquals(15, preferences.observeTorrentBufferSeconds().first())
+        db.preferenceDao().upsert(PreferenceEntity("torrent_buffer_seconds", "lots"))
+        assertEquals(15, preferences.observeTorrentBufferSeconds().first())
     }
 }

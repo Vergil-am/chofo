@@ -64,21 +64,21 @@ internal fun SectionHeader(title: String, subtitle: String? = null) {
 /** How much of a torrent to download before playback starts. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PlaybackSection(torrentBufferMb: Int, onTorrentBufferChange: (Int) -> Unit) {
+internal fun PlaybackSection(torrentBufferSeconds: Int, onTorrentBufferChange: (Int) -> Unit) {
     SectionHeader(
         "Playback",
-        "Download part of a torrent before it starts playing, to avoid early stalls on slow torrents",
+        "Seconds of video to download before a torrent starts playing, to avoid early stalls on slow torrents",
     )
     FlowRow(
         modifier = Modifier.widthIn(max = 680.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PreferencesRepository.TORRENT_BUFFER_OPTIONS_MB.forEach { mb ->
+        PreferencesRepository.TORRENT_BUFFER_OPTIONS_SECONDS.forEach { seconds ->
             FilterChip(
-                selected = mb == torrentBufferMb,
-                onClick = { onTorrentBufferChange(mb) },
-                label = { Text(if (mb == 0) "Off" else "$mb MB") },
+                selected = seconds == torrentBufferSeconds,
+                onClick = { onTorrentBufferChange(seconds) },
+                label = { Text(if (seconds == 0) "Off" else "$seconds s") },
             )
         }
     }

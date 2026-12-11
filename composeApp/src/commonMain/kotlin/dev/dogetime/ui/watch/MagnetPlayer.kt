@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,7 +77,8 @@ internal fun TorrentPick.isSameStream(option: TorrentOption): Boolean {
 /**
  * Plays [pick]: the torrent's video file is downloaded in order while it plays, and streamed to
  * the app's player from a local server. Leaving the screen stops the download and deletes it.
- * With a [bufferMb] above 0, that much of the file is downloaded before the player opens.
+ * With a [bufferSeconds] above 0, that much of the video is downloaded before the player opens,
+ * sized from the file's size over [runtimeMinutes] (a typical runtime when it's unknown).
  */
 @Composable
 internal fun MagnetPlayer(
@@ -89,7 +91,9 @@ internal fun MagnetPlayer(
     target: WatchTarget? = null,
     mediaItem: MediaItem? = null,
     createPlayerViewModel: PlayerViewModelFactory,
-    bufferMb: Int = 0,
+    bufferSeconds: Int = 0,
+    runtimeMinutes: Int? = null,
+    logoUrl: String? = null,
     sidePanels: List<PlayerSidePanel> = emptyList(),
 ) {
     // A direct link needs no torrent: play it straight away.
@@ -149,10 +153,13 @@ internal fun MagnetPlayer(
     if (opened != null) {
         val live by opened.progress.collectAsState()
         // Read once per opened torrent: changing the setting mid-way doesn't pause playback.
-        var buffered by remember(opened) { mutableStateOf(bufferMb <= 0) }
+        var buffered by remember(opened) { mutableStateOf(bufferSeconds <= 0) }
+        // The runtime may arrive while buffering: the wait reads the latest.
+        val minutes = runtimeMinutes ?: if (target is WatchTarget.Episode) FALLBACK_EPISODE_MINUTES else FALLBACK_MOVIE_MINUTES
+        val currentMinutes by rememberUpdatedState(minutes)
         LaunchedEffect(opened) {
             if (!buffered) {
-                opened.progress.first { it.size > 0 && it.bufferedBytes >= bufferTarget(bufferMb, it) }
+                opened.progress.first { it.size > 0 && it.bufferedBytes >= bufferTarget(bufferSeconds, currentMinutes, it.size) }
                 buffered = true
             }
         }
@@ -160,7 +167,14 @@ internal fun MagnetPlayer(
             Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (backdropUrl != null) BlurredBackdrop(backdropUrl, Modifier.fillMaxSize())
                 WatchPage(title = title, pageShown = false, onBack = onBack, onChangeSource = onChangeSource) {
-                    TorrentBuffering(live, bufferMb, onPlayNow = { buffered = true })
+                    TorrentBuffering(
+                        progress = live,
+                        bufferSeconds = bufferSeconds,
+                        runtimeMinutes = minutes,
+                        title = title,
+                        logoUrl = logoUrl,
+                        onPlayNow = { buffered = true },
+                    )
                 }
             }
             return
@@ -196,7 +210,8 @@ internal fun MagnetPlayer(
                         Text("Try again")
                     }
                 } else {
-                    CircularProgressIndicator()
+                    // The logo waits in grey, to fill once the download starts.
+                    if (bufferSeconds > 0) FillingTitleLogo(logoUrl = logoUrl, title = title, progress = 0f) else CircularProgressIndicator()
                     Text(
                         when {
                             progress.peers == 0 -> "Looking for peers…"
