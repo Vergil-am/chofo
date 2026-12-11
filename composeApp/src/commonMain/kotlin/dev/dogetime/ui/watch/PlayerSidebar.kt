@@ -150,7 +150,7 @@ private fun SourcesTab(
                     playing?.let { pick -> torrents.data.firstOrNull { pick.isSameStream(it) }?.group }
                 }
                 var group by remember(state.provider, playingGroup) { mutableStateOf(playingGroup ?: QualityGroup.FullHd) }
-                val shown = remember(torrents.data, group) { torrents.data.filter { it.group == group } }
+                val shown = remember(torrents.data, group) { torrents.data.filter { it.group == group }.mostPeersFirst() }
                 QualityChips(selected = group, onSelect = { group = it })
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -168,9 +168,11 @@ private fun SourcesTab(
                             )
                         }
                     }
-                    streamItems(shown, grouped = torrents.data.isFromSeveralSources(), loadingMore = state.torrentsLoadingMore) { option ->
+                    val mixed = torrents.data.isFromSeveralSources()
+                    streamItems(shown, loadingMore = state.torrentsLoadingMore) { option ->
                         TorrentRow(
                             option = option,
+                            showSource = mixed,
                             onClick = { onPick(option) },
                             isPlaying = playing?.isSameStream(option) == true,
                         )

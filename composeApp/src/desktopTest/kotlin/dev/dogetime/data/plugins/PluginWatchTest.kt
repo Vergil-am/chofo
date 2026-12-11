@@ -150,7 +150,7 @@ class PluginWatchTest {
         val streams = assertIs<UiState.Success<List<dev.dogetime.domain.TorrentOption>>>(done.torrents).data
         assertEquals(listOf("4K", "1080p", "720p"), streams.map { it.quality }, "sorted into the 4K, Full HD and HD tabs")
         assertEquals(listOf("OtherSite", "VidSite", "VidSite"), streams.map { it.addonName }, "grouped by plugin, in the order they answered")
-        assertTrue(streams.isFromSeveralSources(), "so the list shows a header per plugin")
+        assertTrue(streams.isFromSeveralSources(), "so each row names its plugin")
         assertTrue(streams.all { !it.isTorrent })
         val vidSite = streams.first { it.addonName == "VidSite" }
         assertEquals("https://cdn.vidsite.example.com/550/master.m3u8?t=1", vidSite.directUrl)

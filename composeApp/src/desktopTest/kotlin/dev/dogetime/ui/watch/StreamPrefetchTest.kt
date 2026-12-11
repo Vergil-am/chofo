@@ -111,7 +111,7 @@ class StreamPrefetchTest {
         // Torrentio first (it answered first), then the others; Comet, which is down, is left out.
         assertEquals("Torrentio", streams.first().addonName)
         assertEquals(StreamAddon.Defaults.map { it.name }.toSet() - "Comet", streams.mapNotNull { it.addonName }.toSet())
-        assertTrue(streams.isFromSeveralSources(), "so the list shows a header per add-on")
+        assertTrue(streams.isFromSeveralSources(), "so each row names its add-on")
         assertTrue(hits.values.all { it.get() == 1 }, hits.toString())
 
         // Retry asks every add-on again.
