@@ -263,4 +263,25 @@ class EngineTest {
         run("module.exports = { getStreams: async () => { console.log('hello', { a: 1 }); return []; } };")
         assertTrue(logs.any { it == "[log] hello {\"a\":1}" }, logs.toString())
     }
+
+    @Test
+    fun abortErrorsAreNamedLikeBrowsers() {
+        val streams = run(
+            """
+            async function getStreams() {
+              const c = new AbortController();
+              c.abort();
+              let name = 'none';
+              try { await fetch('https://api.example.com/movie/550', { signal: c.signal }); } catch (e) { name = e.name; }
+              let timeout = 'none';
+              const s = AbortSignal.timeout(1);
+              await new Promise(r => setTimeout(r, 20));
+              try { s.throwIfAborted(); } catch (e) { timeout = e.name; }
+              return [{ url: 'https://x.example.com/' + name + '/' + timeout }];
+            }
+            module.exports = { getStreams };
+            """,
+        )
+        assertEquals("https://x.example.com/AbortError/TimeoutError", streams.single().url)
+    }
 }

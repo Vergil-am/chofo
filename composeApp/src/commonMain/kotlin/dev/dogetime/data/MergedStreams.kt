@@ -10,8 +10,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** One of the sources a merged stream list asks: its name (for errors) and how to get its streams. */
-class StreamPart(val name: String, val fetch: suspend () -> List<TorrentOption>)
+/**
+ * One of the sources a merged stream list asks: its name (for errors) and how to get its streams.
+ * [noTimeout] exempts it from the list's time limit, for parts with a limit of their own (plugins).
+ */
+class StreamPart(val name: String, val noTimeout: Boolean = false, val fetch: suspend () -> List<TorrentOption>)
 
 /**
  * Asks every part at once. Each time one answers, emits everything found so far: each part's
@@ -31,7 +34,7 @@ fun mergedStreams(parts: List<StreamPart>, timeoutMs: Long?): Flow<List<TorrentO
         parts.forEach { part ->
             launch {
                 val result = try {
-                    (if (timeoutMs == null) part.fetch() else withTimeoutOrNull(timeoutMs) { part.fetch() })
+                    (if (timeoutMs == null || part.noTimeout) part.fetch() else withTimeoutOrNull(timeoutMs) { part.fetch() })
                         ?.let { Result.success(it) }
                         ?: Result.failure(Exception("${part.name} took too long to answer."))
                 } catch (e: CancellationException) {

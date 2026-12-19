@@ -107,8 +107,13 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
         if (_ui.value.tests.containsKey(scraper.key) && _ui.value.tests[scraper.key] == null) return
         _ui.update { it.copy(tests = it.tests + (scraper.key to null)) }
         scope.launch {
-            // Fight Club for movies; Breaking Bad's first episode for shows.
-            val request = if (scraper.supports(TYPE_MOVIE)) PluginRequest("550", TYPE_MOVIE) else PluginRequest("1396", TYPE_TV, 1, 1)
+            // Fight Club for movies; Breaking Bad's first episode for shows; Hayase extensions search
+            // anime, so Frieren's first episode (Kitsu 46474).
+            val request = when {
+                scraper.isHayase -> PluginRequest("46474", TYPE_TV, 1, 1, kitsuId = "46474")
+                scraper.supports(TYPE_MOVIE) -> PluginRequest("550", TYPE_MOVIE)
+                else -> PluginRequest("1396", TYPE_TV, 1, 1)
+            }
             val result = attempt { manager.streams(scraper.key, request) }
             val text = result.fold(
                 onSuccess = { streams -> if (streams.isEmpty()) "No streams found" else "${streams.size} stream${if (streams.size == 1) "" else "s"} found" },

@@ -165,12 +165,16 @@ class WatchViewModel(
     private var seasonsJob: Job? = null
     private var episodesJob: Job? = null
 
+    private val isAnime: Boolean get() = mediaItem?.type == MediaType.Anime
+
     /** The installed stream add-ons that can serve this title. Their streams are listed together as [TorrentsProvider]. */
     private val torrentAddons: Flow<List<StreamAddon>> = addonRepository.addons.map { all -> all.filter { it.canServe(target) } }
 
     /** The providers offered for this title: "Torrents" (every add-on together), and "Direct links" with plugins. */
     private val sources: Flow<List<StreamAddon>> = run {
-        var flow = torrentAddons.map { addons -> if (addons.isEmpty()) emptyList() else listOf(TorrentsProvider) }
+        var hasTorrents = torrentAddons.map { it.isNotEmpty() }
+        plugins?.let { p -> hasTorrents = combine(hasTorrents, p.hasTorrentsFor(target, isAnime)) { a, b -> a || b } } // nuvio-plugins
+        var flow = hasTorrents.map { if (it) listOf(TorrentsProvider) else emptyList() }
         plugins?.let { p -> flow = combine(flow, p.addonsFor(target)) { torrents, fromPlugins -> torrents + fromPlugins } } // nuvio-plugins
         flow
     }
@@ -188,7 +192,8 @@ class WatchViewModel(
     private fun streamUpdates(addon: StreamAddon): Flow<List<TorrentOption>> {
         plugins?.let { if (it.owns(addon)) return it.streamUpdates(target) } // nuvio-plugins
         return flow {
-            val parts = torrentAddons.first().map { a -> StreamPart(a.name) { torrentio.streams(target, a) } }
+            var parts = torrentAddons.first().map { a -> StreamPart(a.name) { torrentio.streams(target, a) } }
+            plugins?.let { parts = parts + it.torrentParts(target, isAnime) } // nuvio-plugins: Hayase extensions, for anime
             emitAll(mergedStreams(parts, ADDON_TIMEOUT_MS))
         }
     }

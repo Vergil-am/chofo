@@ -20,6 +20,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -69,8 +70,8 @@ internal class QuickJsPluginEngine(
                     bind(scraper, fetch, dom, result)
                     evaluate<Any?>(Polyfill.source, "polyfill.js", false)
                     evaluate<Any?>(globals(scraper), "globals.js", false)
-                    evaluate<Any?>(wrapModule(code), "${scraper.id}.js", false)
-                    evaluate<Any?>(callScript(request), "call.js", false)
+                    evaluate<Any?>(wrapModule(if (scraper.isHayase) esModuleToCommonJs(code) else code), "${scraper.id}.js", false)
+                    evaluate<Any?>(if (scraper.isHayase) hayaseCallScript(scraper, request) else callScript(request), "call.js", false)
                     result.await()
                 }
             } finally {
@@ -147,16 +148,78 @@ internal class QuickJsPluginEngine(
         "var module = { exports: {} }; var exports = module.exports;\n" +
             "(function (module, exports, require) {\n$code\n})(module, exports, require);\n"
 
+    /**
+     * Calls a Hayase extension (an ES module whose default export has `single`, `batch`…) with
+     * [PluginRequest.hayaseQuery], and turns its torrents into the stream objects Nuvio plugins
+     * return: a magnet (built from the info hash, so `.torrent` links work too), the size as text,
+     * and the release type. `single` and, for finished series, `batch` run together; one failing
+     * is fine as long as the other answers.
+     */
+    private fun hayaseCallScript(scraper: PluginScraper, request: PluginRequest): String {
+        val query = request.hayaseQuery ?: throw PluginException("${scraper.name} needs an anime to search for.")
+        val options = scraper.options ?: "{}"
+        return """
+            (async function () {
+              var q = $query;
+              var options = $options;
+              var wantBatch = q.__batch; delete q.__batch;
+              q.fetch = function (u, o) { return fetch(u, o); };
+              var TRACKERS = ${json.encodeToString(HAYASE_TRACKERS)};
+              function human(n) {
+                if (typeof n !== 'number' || !(n > 0)) return undefined;
+                var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+                while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+                return (i ? n.toFixed(2) : String(n)) + ' ' + u[i];
+              }
+              var LABELS = { batch: 'Batch', best: 'Best release', alt: 'Alt release' };
+              try {
+                var ext = module.exports.default || module.exports;
+                if (typeof ext === 'function') ext = new ext();
+                if (!ext || typeof ext.single !== 'function') throw new Error("the extension doesn't have single()");
+                var calls = [ext.single(q, options)];
+                if (wantBatch && typeof ext.batch === 'function') calls.push(ext.batch(q, options));
+                var settled = await Promise.allSettled(calls.map(function (c) { return Promise.resolve(c); }));
+                var out = [], seen = {}, error = null;
+                settled.forEach(function (s) {
+                  if (s.status === 'rejected') { error = error || s.reason; return; }
+                  (Array.isArray(s.value) ? s.value : []).forEach(function (r) {
+                    if (!r) return;
+                    var link = typeof r.link === 'string' ? r.link : '';
+                    var m = /btih:([a-z0-9]+)/i.exec(link);
+                    var hash = String(r.hash || (m && m[1]) || '').toLowerCase();
+                    if (!hash || seen[hash]) return;
+                    seen[hash] = true;
+                    var magnet = /^magnet:/i.test(link) ? link : 'magnet:?xt=urn:btih:' + hash + '&dn=' + encodeURIComponent(r.title || hash);
+                    if (magnet.indexOf('&tr=') < 0) magnet += TRACKERS.map(function (t) { return '&tr=' + encodeURIComponent(t); }).join('');
+                    out.push({
+                      url: magnet, infoHash: hash, name: r.title || hash,
+                      title: LABELS[r.type] || undefined,
+                      seeders: typeof r.seeders === 'number' ? r.seeders : undefined,
+                      size: human(r.size), type: r.type || undefined,
+                    });
+                  });
+                });
+                if (!out.length && error) throw error;
+                __host_done(JSON.stringify(out));
+              } catch (e) {
+                __host_fail(e && e.message ? e.message : String(e));
+              }
+            })();
+        """.trimIndent()
+    }
+
     private fun callScript(request: PluginRequest): String {
         val args = buildJsonObject {
             put("tmdbId", request.tmdbId)
             put("mediaType", request.type)
             put("season", request.season?.let(::JsonPrimitive) ?: JsonNull)
             put("episode", request.episode?.let(::JsonPrimitive) ?: JsonNull)
+            put("kitsuId", request.kitsuId?.let(::JsonPrimitive) ?: JsonNull)
         }
         return """
             (async function () {
               var a = $args;
+              globalThis.KITSU_ID = a.kitsuId;
               try {
                 var fn = (module.exports && module.exports.getStreams) || module.exports.default && module.exports.default.getStreams || globalThis.getStreams;
                 if (typeof fn !== 'function') throw new Error("the plugin doesn't export getStreams");
@@ -181,6 +244,32 @@ internal class QuickJsPluginEngine(
         }.asCoroutineDispatcher()
 
         private val json = Json { ignoreUnknownKeys = true }
+
+        /** Added to magnets that name no tracker: public trackers anime torrents are on. */
+        private val HAYASE_TRACKERS = listOf(
+            "http://nyaa.tracker.wf:7777/announce",
+            "udp://open.stealth.si:80/announce",
+            "udp://tracker.opentrackr.org:1337/announce",
+            "udp://exodus.desync.com:6969/announce",
+            "udp://tracker.torrent.eu.org:451/announce",
+        )
+
+        /**
+         * Hayase extensions are ES modules; QuickJS runs them here as scripts, like Nuvio's
+         * CommonJS plugins. Their default export becomes `module.exports.default`: both
+         * `export default …` and a bundler's `export { x as default }`. Other named exports are
+         * dropped (only the default is used); imports aren't supported, as published extensions
+         * are bundled into one file.
+         */
+        internal fun esModuleToCommonJs(code: String): String = code
+            .replace(Regex("""\bexport\s*\{([^}]*)\}\s*;?""")) { m ->
+                m.groupValues[1].split(',').map { it.trim() }.mapNotNull { spec ->
+                    val parts = spec.split(Regex("""\s+as\s+"""))
+                    if (parts.size == 2 && parts[1].trim() == "default") "module.exports.default = ${parts[0].trim()};" else null
+                }.joinToString(" ")
+            }
+            .replace(Regex("""\bexport\s+default\s+"""), "module.exports.default = ")
+            .replace(Regex("""(^|\n)\s*export\s+(?=(?:async\s+)?function|class|const|let|var)"""), "$1")
 
         /** Reads the JSON array `getStreams` resolved to. Entries without a URL are dropped. */
         internal fun parseStreams(raw: String): List<PluginStream> {

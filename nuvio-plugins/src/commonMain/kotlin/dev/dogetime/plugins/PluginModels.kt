@@ -36,8 +36,17 @@ data class PluginScraper(
     val manifestEnabled: Boolean = true,
     /** The manifest calls TV shows "series", so the plugin expects that word as `mediaType`. */
     val saysSeries: Boolean = false,
+    /** [KIND_NUVIO] (`getStreams`) or [KIND_HAYASE] (a Hayase torrent extension, anime only). */
+    val kind: String = KIND_NUVIO,
+    /** A Hayase extension's option defaults, as a JSON object; passed to it as its `options`. */
+    val options: String? = null,
 ) {
+    val isHayase: Boolean get() = kind == KIND_HAYASE
+
     fun supports(type: String): Boolean = normalizeType(type) in supportedTypes
+
+    /** Whether to run it for a [type] title; Hayase extensions only search anime. */
+    fun runsFor(type: String, isAnime: Boolean): Boolean = supports(type) && (isAnime || !isHayase)
 
     /** The `mediaType` this plugin is called with: "movie", "tv", or "series" (see [saysSeries]). */
     internal fun mediaTypeFor(type: String): String {
@@ -62,6 +71,13 @@ data class PluginRequest(
     val type: String,
     val season: Int? = null,
     val episode: Int? = null,
+    /**
+     * Kitsu's id, for anime. Plugins read it as the global `KITSU_ID` (null otherwise); for anime
+     * listed from Kitsu, [season] is 1 and [episode] counts within that Kitsu entry.
+     */
+    val kitsuId: String? = null,
+    /** For Hayase extensions: the query object they're called with, as JSON (see `AnimeLookup`). */
+    internal val hayaseQuery: String? = null,
 )
 
 /** One stream a plugin returned. */
@@ -94,6 +110,9 @@ class PluginException(message: String, cause: Throwable? = null) : Exception(mes
 
 const val TYPE_MOVIE = "movie"
 const val TYPE_TV = "tv"
+
+const val KIND_NUVIO = "nuvio"
+const val KIND_HAYASE = "hayase"
 
 internal fun normalizeType(value: String): String = when (value.lowercase()) {
     "series", "show", "tv", "other" -> TYPE_TV

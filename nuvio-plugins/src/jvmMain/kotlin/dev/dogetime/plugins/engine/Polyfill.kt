@@ -292,16 +292,22 @@ TextDecoder.prototype.decode = function (data) {
     clone: function () { var r = Object.create(Response.prototype); for (var k in this) if (Object.prototype.hasOwnProperty.call(this, k)) r[k] = this[k]; return r; },
   };
 
+  // Like the DOMException browsers throw: code checks `err.name === 'AbortError'` / 'TimeoutError'.
+  function abortError(name) {
+    var e = new Error(name === 'TimeoutError' ? 'The operation timed out.' : 'The operation was aborted.');
+    e.name = name;
+    return e;
+  }
   function AbortSignal() { this.aborted = false; this.reason = undefined; this._l = []; }
   AbortSignal.prototype.addEventListener = function (t, fn) { if (t === 'abort') this._l.push(fn); };
   AbortSignal.prototype.removeEventListener = function (t, fn) { this._l = this._l.filter(function (x) { return x !== fn; }); };
   AbortSignal.prototype.throwIfAborted = function () { if (this.aborted) throw this.reason; };
-  AbortSignal.timeout = function (ms) { var c = new AbortController(); setTimeout(function () { c.abort(new Error('TimeoutError')); }, ms); return c.signal; };
+  AbortSignal.timeout = function (ms) { var c = new AbortController(); setTimeout(function () { c.abort(abortError('TimeoutError')); }, ms); return c.signal; };
   function AbortController() { this.signal = new AbortSignal(); }
   AbortController.prototype.abort = function (reason) {
     var s = this.signal;
     if (s.aborted) return;
-    s.aborted = true; s.reason = reason || new Error('AbortError');
+    s.aborted = true; s.reason = reason || abortError('AbortError');
     if (typeof s.onabort === 'function') s.onabort();
     s._l.forEach(function (fn) { try { fn(); } catch (e) {} });
   };
@@ -328,7 +334,7 @@ TextDecoder.prototype.decode = function (data) {
     var method = String(options.method || (input && input.method) || 'GET').toUpperCase();
     var body = bodyOf(options.body, headers);
     var signal = options.signal;
-    if (signal && signal.aborted) return Promise.reject(signal.reason || new Error('AbortError'));
+    if (signal && signal.aborted) return Promise.reject(signal.reason || abortError('AbortError'));
     var request = __host_fetch(url, method, JSON.stringify(headers._map), body.kind, body.value, options.redirect === 'manual' ? 'manual' : 'follow')
       .then(function (raw) {
         var r = JSON.parse(raw);
@@ -337,7 +343,7 @@ TextDecoder.prototype.decode = function (data) {
       });
     if (!signal) return request;
     return new Promise(function (resolve, reject) {
-      signal.addEventListener('abort', function () { reject(signal.reason || new Error('AbortError')); });
+      signal.addEventListener('abort', function () { reject(signal.reason || abortError('AbortError')); });
       request.then(resolve, reject);
     });
   };

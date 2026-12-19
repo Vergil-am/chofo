@@ -69,6 +69,7 @@ fun PluginsSection(
     Text(
         text = "Nuvio plugins find streams on websites. Paste a plugin repository's link to add its plugins; " +
             "their streams are listed together under \"Direct links\" when you watch something. " +
+            "Hayase extension links (index.json) work too: they search torrents for anime, listed under \"Torrents\". " +
             "Plugins are code written by other people: only add repositories you trust.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -212,7 +213,8 @@ private fun ScraperRow(
                 Text(
                     text = listOfNotNull(
                         "v${scraper.version}",
-                        scraper.supportedTypes.joinToString(", ") { if (it == "tv") "TV" else "movies" },
+                        if (scraper.isHayase) "Hayase · anime torrents"
+                        else scraper.supportedTypes.joinToString(", ") { if (it == "tv") "TV" else "movies" },
                         scraper.contentLanguage.takeIf { it.isNotEmpty() }?.joinToString(", ")?.uppercase(),
                         "turned off by its author".takeIf { !scraper.manifestEnabled },
                     ).joinToString(" · "),

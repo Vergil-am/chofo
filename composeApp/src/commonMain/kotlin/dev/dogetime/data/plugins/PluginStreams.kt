@@ -9,6 +9,7 @@ import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.plugins.PluginManager
 import dev.dogetime.plugins.PluginRequest
+import dev.dogetime.plugins.PluginScraper
 import dev.dogetime.plugins.PluginStorage
 import dev.dogetime.plugins.PluginStream
 import dev.dogetime.plugins.TYPE_MOVIE
@@ -24,35 +25,67 @@ import kotlinx.coroutines.flow.map
  * "Torrents" (the Stremio add-ons), whose list is every enabled plugin's streams together. It's a [StreamAddon]
  * with the id [ADDON_ID], so the picker, the player's sources panel and "resume" treat it like
  * any add-on. Streams show up as each plugin finishes, grouped under the plugin's name.
+ * Hayase torrent extensions are installed the same way, but their results join "Torrents" for anime.
  *
  * Part of the removable Nuvio plugin support (see the `nuvio-plugins` module).
  */
 class PluginStreams(private val manager: PluginManager) {
 
-    /** The "Direct links" provider when at least one enabled plugin can list streams for [target]. */
+    /** The "Direct links" provider when at least one enabled Nuvio plugin can list streams for [target]. */
     fun addonsFor(target: WatchTarget): Flow<List<StreamAddon>> = manager.loadedState.map { state ->
         val type = target.pluginType
-        val any = state.enabled && manager.isSupported && state.scrapers.any { it.enabled && it.supports(type) }
+        val any = state.enabled && manager.isSupported && state.scrapers.any { it.enabled && !it.isHayase && it.supports(type) }
         if (any) listOf(ADDON) else emptyList()
+    }
+
+    /**
+     * Whether an enabled Hayase extension can search torrents for [target]: only anime. Their
+     * results join the "Torrents" provider (see [torrentParts]), not "Direct links".
+     */
+    fun hasTorrentsFor(target: WatchTarget, isAnime: Boolean = false): Flow<Boolean> = manager.loadedState.map { state ->
+        val anime = isAnime || target.kitsuId != null
+        state.enabled && manager.isSupported && state.scrapers.any { it.enabled && it.isHayase && it.runsFor(target.pluginType, anime) }
     }
 
     fun owns(addon: StreamAddon): Boolean = addon.id == ADDON_ID
 
     /**
-     * Runs every enabled plugin for [target] at once. Each time one finishes, emits everything found
-     * so far, grouped by plugin in the order they answered (see [mergedStreams]). A plugin that fails
-     * is left out. No time limit is added here: the engine's own (30 s) only starts once a plugin
-     * runs, so plugins waiting for their turn (a few run at once) don't time out in the queue.
+     * Runs every enabled Nuvio plugin for [target] at once. Each time one finishes, emits everything
+     * found so far, grouped by plugin in the order they answered (see [mergedStreams]). A plugin that
+     * fails is left out. No time limit is added here: the engine's own (30 s) only starts once a
+     * plugin runs, so plugins waiting for their turn (a few run at once) don't time out in the queue.
      */
     fun streamUpdates(target: WatchTarget): Flow<List<TorrentOption>> = flow {
-        val request = when (target) {
-            is WatchTarget.Movie -> PluginRequest(target.id.toString(), TYPE_MOVIE)
-            is WatchTarget.Episode -> PluginRequest(target.showId.toString(), TYPE_TV, target.season, target.episode)
-        }
-        val parts = manager.scrapersFor(target.pluginType).map { scraper ->
-            StreamPart(scraper.name) { manager.streams(scraper.key, request).mapNotNull { it.toOption(scraper.name) } }
-        }
+        val request = request(target, isAnime = false)
+        val parts = manager.scrapersFor(target.pluginType).filterNot { it.isHayase }.map { part(it, request) }
         emitAll(mergedStreams(parts, timeoutMs = null))
+    }
+
+    /**
+     * One part per enabled Hayase extension for [target], to merge into the "Torrents" list next to
+     * the Stremio add-ons. Empty unless it's anime. Like plugins, they get no extra time limit.
+     */
+    suspend fun torrentParts(target: WatchTarget, isAnime: Boolean = false): List<StreamPart> {
+        val request = request(target, isAnime)
+        if (request.kitsuId == null) return emptyList()
+        return manager.scrapersFor(target.pluginType, isAnime = true).filter { it.isHayase }.map { part(it, request) }
+    }
+
+    private fun part(scraper: PluginScraper, request: PluginRequest) =
+        StreamPart(scraper.name, noTimeout = true) { manager.streams(scraper.key, request).mapNotNull { it.toOption(scraper.name) } }
+
+    private fun request(target: WatchTarget, isAnime: Boolean): PluginRequest {
+        // Anime is listed from Kitsu, so its id is Kitsu's; targets made from a details screen don't
+        // always carry kitsuId.
+        val id = when (target) {
+            is WatchTarget.Movie -> target.id
+            is WatchTarget.Episode -> target.showId
+        }
+        val kitsuId = (target.kitsuId ?: id.takeIf { isAnime })?.toString()
+        return when (target) {
+            is WatchTarget.Movie -> PluginRequest(id.toString(), TYPE_MOVIE, kitsuId = kitsuId)
+            is WatchTarget.Episode -> PluginRequest(id.toString(), TYPE_TV, target.season, target.episode, kitsuId = kitsuId)
+        }
     }
 
     private val WatchTarget.pluginType: String

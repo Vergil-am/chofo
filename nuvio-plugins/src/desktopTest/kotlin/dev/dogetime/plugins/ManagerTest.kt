@@ -68,12 +68,13 @@ class ManagerTest {
     )
     private val storage = MemoryStorage()
 
-    private fun manager(defaults: List<String> = emptyList()) = PluginManager(
+    private fun manager(defaults: List<String> = emptyList(), later: List<String> = emptyList()) = PluginManager(
         http,
         storage,
         createPluginEngine(http, PluginEnvironment()),
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         defaults,
+        later,
     )
 
     private val defaults = listOf(
@@ -210,6 +211,23 @@ class ManagerTest {
         // "Restore the built-in repositories" puts it back.
         second.restoreDefaults()
         assertEquals(defaults.toSet(), second.state.value.repositories.map { it.manifestUrl }.toSet())
+    }
+
+    @Test
+    fun aDefaultAddedInALaterVersionIsAddedOnceToExistingInstalls() = runBlocking {
+        // An install from before the second default existed.
+        manager(defaults.take(1)).awaitRepositories(1)
+
+        // The update adds it: it's installed once, next to what was there.
+        val updated = manager(defaults, later = defaults.drop(1))
+        assertEquals(defaults, updated.awaitRepositories(2).repositories.map { it.manifestUrl })
+
+        // Removed by the user: it stays removed after that.
+        updated.removeRepository(defaults[1])
+        delay(300)
+        val again = manager(defaults, later = defaults.drop(1))
+        delay(500)
+        assertEquals(listOf(defaults[0]), again.state.value.repositories.map { it.manifestUrl })
     }
 
     @Test

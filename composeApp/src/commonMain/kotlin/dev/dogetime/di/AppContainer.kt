@@ -16,6 +16,7 @@ import dev.dogetime.data.TmdbApi
 import dev.dogetime.data.TorrentioApi
 import dev.dogetime.data.addons.StreamAddonRepository
 import dev.dogetime.data.plugins.DefaultPluginRepositories // nuvio-plugins
+import dev.dogetime.data.plugins.LaterDefaultPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.PluginStreams // nuvio-plugins
 import dev.dogetime.data.plugins.PreferencePluginStorage // nuvio-plugins
 import dev.dogetime.plugins.PluginEnvironment // nuvio-plugins
@@ -61,6 +62,7 @@ class AppContainer {
         createPluginEngine(httpClient, PluginEnvironment(Secrets.TMDB_API_KEY) { key, line -> println("[plugin $key] $line") }), // nuvio-plugins
         appScope, // nuvio-plugins
         DefaultPluginRepositories, // nuvio-plugins
+        LaterDefaultPluginRepositories, // nuvio-plugins
     ) // nuvio-plugins
     val subdl: SubdlApi = SubdlApi(httpClient, kitsuMapping)
     val openSubtitles: OpenSubtitlesApi = OpenSubtitlesApi(httpClient, kitsuMapping)

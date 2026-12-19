@@ -33,7 +33,8 @@ interface PluginStorage {
  *
  * Loads the saved state when created, then refreshes repositories that are older than
  * [REFRESH_AFTER_MS]. On the very first run (nothing saved yet) it adds [defaultRepositories]
- * instead. All keys it writes start with [STORAGE_PREFIX].
+ * instead. Defaults that came in a later version ([laterDefaults]) are added once to installs
+ * that already exist. All keys it writes start with [STORAGE_PREFIX].
  */
 class PluginManager(
     private val http: HttpClient,
@@ -42,6 +43,11 @@ class PluginManager(
     scope: CoroutineScope,
     /** Manifest links added on the first run; a removed one stays removed (see [restoreDefaults]). */
     val defaultRepositories: List<String> = emptyList(),
+    /**
+     * The [defaultRepositories] added after the first version: an existing install gets each one
+     * once (it never had the first-run defaults' chance at it); removing it afterwards sticks.
+     */
+    private val laterDefaults: List<String> = emptyList(),
 ) {
     private val _state = MutableStateFlow(PluginsState())
     val state: StateFlow<PluginsState> = _state.asStateFlow()
@@ -59,6 +65,7 @@ class PluginManager(
     private val mutex = Mutex()
     private val codeMutex = Mutex()
     private val codeCache = mutableMapOf<String, String>()
+    private val animeLookup = AnimeLookup(http)
 
     init {
         scope.launch {
@@ -72,16 +79,24 @@ class PluginManager(
             }
             if (engine == null) return@launch
             // Nothing is saved until a repository is added, so an offline first run tries again next time.
-            if (firstRun) restoreDefaults() else refreshAll(onlyStale = true)
+            if (firstRun) {
+                restoreDefaults()
+            } else {
+                addLaterDefaults()
+                refreshAll(onlyStale = true)
+            }
         }
     }
 
-    /** The plugins that should be offered for [type] (`movie` / `tv`): switched on, and the master switch on. */
-    suspend fun scrapersFor(type: String): List<PluginScraper> {
+    /**
+     * The plugins that should be offered for [type] (`movie` / `tv`): switched on, and the master
+     * switch on. Hayase extensions only for anime ([isAnime]).
+     */
+    suspend fun scrapersFor(type: String, isAnime: Boolean = false): List<PluginScraper> {
         loaded.await()
         val s = _state.value
         if (!s.enabled || engine == null) return emptyList()
-        return s.scrapers.filter { it.enabled && it.supports(type) }
+        return s.scrapers.filter { it.enabled && it.runsFor(type, isAnime) }
     }
 
     suspend fun scraper(key: String): PluginScraper? {
@@ -94,6 +109,12 @@ class PluginManager(
         val engine = engine ?: throw PluginException("Plugins aren't available on this device.")
         val scraper = scraper(scraperKey) ?: throw PluginException("That plugin isn't installed anymore.")
         val code = code(scraper) ?: throw PluginException("${scraper.name}'s code is missing. Refresh its repository.")
+        if (scraper.isHayase) {
+            // Hayase extensions search by AniList / AniDB ids and titles, which only anime (from Kitsu) has.
+            val kitsuId = request.kitsuId ?: return emptyList()
+            val query = animeLookup.query(kitsuId, request.type, request.episode)
+            return engine.getStreams(scraper, code, request.copy(hayaseQuery = query))
+        }
         return engine.getStreams(scraper, code, request.copy(type = scraper.mediaTypeFor(request.type)))
     }
 
@@ -115,12 +136,39 @@ class PluginManager(
             if (_state.value.repositories.any { it.manifestUrl == url }) continue
             try {
                 fetchRepository(url)
+                if (url in laterDefaults) markOffered(listOf(url))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // Offline or gone: left out; restoring or the next first run tries again.
             }
         }
+    }
+
+    /** Adds the [laterDefaults] this install hasn't been offered yet; one that fails is tried next launch. */
+    private suspend fun addLaterDefaults() {
+        val offered = offered()
+        for (url in laterDefaults) {
+            if (url in offered) continue
+            try {
+                if (_state.value.repositories.none { it.manifestUrl == url }) fetchRepository(url)
+                // Recorded as soon as it's installed, so removing it right away still sticks.
+                markOffered(listOf(url))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Offline or gone: tried again next launch.
+            }
+        }
+    }
+
+    private suspend fun offered(): Set<String> =
+        storage.read(KEY_OFFERED)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty().toSet()
+
+    private suspend fun markOffered(urls: List<String>) {
+        val before = offered()
+        if (before.containsAll(urls)) return
+        storage.write(KEY_OFFERED, json.encodeToString((before + urls).toList()))
     }
 
     suspend fun removeRepository(manifestUrl: String) = mutex.withLock {
@@ -215,6 +263,8 @@ class PluginManager(
                     enabled = m.enabled && (before?.enabled ?: true),
                     manifestEnabled = m.enabled,
                     saysSeries = m.saysSeries,
+                    kind = m.kind,
+                    options = m.options,
                 )
             }
             if (scrapers.isEmpty() && wanted.isNotEmpty()) {
@@ -264,13 +314,22 @@ class PluginManager(
         storage.write(KEY_STATE, json.encodeToString(state))
     }
 
-    private fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/')
+    /** A name for a repository whose manifest has none: `owner/repo` for GitHub links, else the host. */
+    private fun hostOf(url: String): String {
+        val parts = url.substringAfter("://").split('/')
+        return when (parts[0]) {
+            "raw.githubusercontent.com", "github.com", "cdn.jsdelivr.net" ->
+                parts.drop(if (parts.getOrNull(1) == "gh") 2 else 1).take(2).joinToString("/").substringBefore('@')
+            else -> parts[0]
+        }.ifEmpty { parts[0] }
+    }
 
     companion object {
         /** Every key the manager writes starts with this. */
         const val STORAGE_PREFIX = "nuvio_plugins_"
         private const val KEY_STATE = STORAGE_PREFIX + "state"
         private const val KEY_CODE = STORAGE_PREFIX + "code:"
+        private const val KEY_OFFERED = STORAGE_PREFIX + "later_defaults_offered"
         const val REFRESH_AFTER_MS = 6 * 60 * 60 * 1000L
         private val json = Json { ignoreUnknownKeys = true }
     }

@@ -32,6 +32,9 @@ internal data class ManifestScraper(
     val contentLanguage: List<String>,
     val supportedPlatforms: List<String>,
     val disabledPlatforms: List<String>,
+    val kind: String = KIND_NUVIO,
+    /** Hayase option defaults, as a JSON object. */
+    val options: String? = null,
 ) {
     /** Whether the manifest allows running it on [platform] ("android", "desktop"…). */
     fun runsOn(platform: String): Boolean {
@@ -44,6 +47,8 @@ internal data class ManifestScraper(
 /**
  * Reads a Nuvio repository manifest. Accepts the usual object (`{name, version, scrapers: […]}`)
  * and a bare array of scrapers, which some repositories (and Nuvio's own template) use.
+ * A Hayase extension manifest (an array of `{id, name, type, code…}`) is read too: its torrent
+ * extensions become [KIND_HAYASE] scrapers; its NZB and URL extensions are left out.
  * [fallbackName] names a repository whose manifest has no name.
  */
 internal fun parseManifest(text: String, fallbackName: String): ParsedManifest {
@@ -69,6 +74,7 @@ internal fun parseManifest(text: String, fallbackName: String): ParsedManifest {
 
 private fun JsonObject.toScraper(): ManifestScraper? {
     val id = string("id") ?: return null
+    if (string("filename") == null && string("file") == null && string("code") != null) return toHayaseScraper(id)
     val filename = string("filename") ?: string("file") ?: return null
     val rawTypes = strings("supportedTypes").map { it.lowercase() }
     return ManifestScraper(
@@ -85,6 +91,31 @@ private fun JsonObject.toScraper(): ManifestScraper? {
         contentLanguage = strings("contentLanguage"),
         supportedPlatforms = strings("supportedPlatforms"),
         disabledPlatforms = strings("disabledPlatforms"),
+    )
+}
+
+/** A Hayase extension: `code` is where its ES module is; only `torrent` extensions are kept. */
+private fun JsonObject.toHayaseScraper(id: String): ManifestScraper? {
+    if ((string("type") ?: "torrent").lowercase() != "torrent") return null
+    val defaults = (this["options"] as? JsonObject)?.let { options ->
+        JsonObject(options.mapNotNull { (key, spec) -> (spec as? JsonObject)?.get("default")?.let { key to it } }.toMap())
+    }
+    return ManifestScraper(
+        id = id,
+        name = string("name") ?: id,
+        version = string("version") ?: "0",
+        description = string("description"),
+        filename = string("code")!!,
+        supportedTypes = listOf(TYPE_MOVIE, TYPE_TV),
+        saysSeries = false,
+        enabled = (this["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true,
+        logo = string("icon"),
+        formats = listOf("torrent"),
+        contentLanguage = strings("languages"),
+        supportedPlatforms = emptyList(),
+        disabledPlatforms = emptyList(),
+        kind = KIND_HAYASE,
+        options = defaults?.takeIf { it.isNotEmpty() }?.toString(),
     )
 }
 
