@@ -26,6 +26,11 @@ class PreferencesRepository(
 
     fun setTorrentBufferSeconds(seconds: Int) = save(KEY_TORRENT_BUFFER, seconds.toString(), "the torrent buffer")
 
+    /** Whether the connection's speed is tested in the background (see `ConnectionSpeedTest`); on unless turned off. */
+    fun observeSpeedTestEnabled(): Flow<Boolean> = dao.observe(KEY_SPEED_TEST).map { it != "false" }
+
+    fun setSpeedTestEnabled(enabled: Boolean) = save(KEY_SPEED_TEST, enabled.toString(), "the speed test setting")
+
     /** Runs on the app scope, so it finishes even if the screen closes. */
     private fun save(key: String, value: String, what: String) {
         appScope.launch {
@@ -43,6 +48,7 @@ class PreferencesRepository(
         private const val KEY_THEME = "theme"
         // A new key: the old MB setting ("torrent_buffer_mb") doesn't carry over.
         private const val KEY_TORRENT_BUFFER = "torrent_buffer_seconds"
+        private const val KEY_SPEED_TEST = "speed_test_enabled"
 
         const val DEFAULT_TORRENT_BUFFER_SECONDS = 15
 

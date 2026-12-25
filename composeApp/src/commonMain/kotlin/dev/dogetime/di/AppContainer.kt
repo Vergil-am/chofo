@@ -1,6 +1,11 @@
 package dev.dogetime.di
 
 import dev.dogetime.core.TorrentDownloadManager
+import dev.dogetime.core.torrentSpeedSamples
+import dev.dogetime.core.torrentsEnded
+import dev.dogetime.data.ConnectionSpeedRepository
+import dev.dogetime.data.ConnectionSpeedTest
+import dev.dogetime.data.measureDownloadSpeed
 import dev.dogetime.data.DownloadRepository
 import dev.dogetime.data.FavoritesRepository
 import dev.dogetime.data.KitsuApi
@@ -42,6 +47,7 @@ import dev.dogetime.navigation.Destination
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Manual dependency container. Created once in App() and passed down to the screens. */
 class AppContainer {
@@ -75,6 +81,18 @@ class AppContainer {
     val completion: CompletionTracker = CompletionTracker(watchlist, nextEpisodes, appScope)
     val updateChecker: UpdateChecker = UpdateChecker(httpClient)
     val preferences: PreferencesRepository = PreferencesRepository(database.preferenceDao(), appScope)
+
+    // Before the download manager, which may carry on with downloads (and measure them) right away.
+    private val connectionSpeed = ConnectionSpeedRepository(database.preferenceDao()).also {
+        appScope.launch { it.keep(torrentSpeedSamples) }
+    }
+    val speedTest: ConnectionSpeedTest = ConnectionSpeedTest(
+        speeds = connectionSpeed,
+        enabled = preferences.observeSpeedTestEnabled(),
+        measure = { measureDownloadSpeed(httpClient) },
+    ).also {
+        appScope.launch { it.afterTorrents(torrentsEnded) }
+    }
 
     val chofoApi = ChofoApi(Secrets.CHOFO_API_URL)
     val accounts: AccountRepository = AccountRepository(chofoApi, database.preferenceDao(), appScope)
@@ -141,5 +159,6 @@ class AppContainer {
         resumeLastStream = destination.resumeLastStream,
         media = repository,
         plugins = PluginStreams(plugins), // nuvio-plugins
+        connectionSpeed = connectionSpeed.observe(),
     )
 }

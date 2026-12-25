@@ -36,6 +36,7 @@ import dev.dogetime.core.UiState
 import dev.dogetime.domain.Episode
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.WatchTarget
+import dev.dogetime.domain.bestFirst
 import dev.dogetime.ui.details.episodesSection
 import dev.dogetime.ui.player.PlayerIcons
 
@@ -63,6 +64,7 @@ private fun PanelHeader(title: String, onClose: () -> Unit) {
 @Composable
 internal fun SourcesPanel(
     state: WatchUiState,
+    target: WatchTarget,
     onLoad: () -> Unit,
     onSelectProvider: (dev.dogetime.data.addons.StreamAddon) -> Unit,
     onRetry: () -> Unit,
@@ -72,7 +74,7 @@ internal fun SourcesPanel(
     LaunchedEffect(Unit) { onLoad() }
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Sources", onClose)
-        SourcesTab(state, onSelectProvider, onRetry, onPick = { onPick(it); onClose() })
+        SourcesTab(state, target, onSelectProvider, onRetry, onPick = { onPick(it); onClose() })
     }
 }
 
@@ -129,6 +131,7 @@ internal fun EpisodesPanel(
 @Composable
 private fun SourcesTab(
     state: WatchUiState,
+    target: WatchTarget,
     onSelectProvider: (dev.dogetime.data.addons.StreamAddon) -> Unit,
     onRetry: () -> Unit,
     onPick: (TorrentOption) -> Unit,
@@ -150,7 +153,9 @@ private fun SourcesTab(
                     playing?.let { pick -> torrents.data.firstOrNull { pick.isSameStream(it) }?.group }
                 }
                 var group by remember(state.provider, playingGroup) { mutableStateOf(playingGroup ?: QualityGroup.FullHd) }
-                val shown = remember(torrents.data, group) { torrents.data.filter { it.group == group }.mostPeersFirst() }
+                val shown = remember(torrents.data, group, state.art, state.connection) {
+                    torrents.data.filter { it.group == group }.bestFirst { state.rate(it, target) }
+                }
                 QualityChips(selected = group, onSelect = { group = it })
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -175,6 +180,7 @@ private fun SourcesTab(
                             showSource = mixed,
                             onClick = { onPick(option) },
                             isPlaying = playing?.isSameStream(option) == true,
+                            rating = state.rate(option, target),
                         )
                     }
                 }

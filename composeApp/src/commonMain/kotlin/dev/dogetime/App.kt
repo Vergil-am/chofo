@@ -112,6 +112,11 @@ private fun AppContent() {
     val selectTheme = { theme: AppTheme -> container.preferences.setThemeId(theme.id) }
     val torrentBufferSeconds by remember { container.preferences.observeTorrentBufferSeconds() }
         .collectAsState(initial = PreferencesRepository.DEFAULT_TORRENT_BUFFER_SECONDS)
+    val speedTestEnabled by remember { container.preferences.observeSpeedTestEnabled() }.collectAsState(initial = true)
+    LaunchedEffect(Unit) {
+        delay(5_000) // the first screen's posters go first
+        container.speedTest.onLaunch()
+    }
     val isTv = remember { isTelevision() }
 
     ChofoTheme(
@@ -347,6 +352,8 @@ private fun AppContent() {
                                             onThemeSelect = selectTheme,
                                             torrentBufferSeconds = torrentBufferSeconds,
                                             onTorrentBufferChange = container.preferences::setTorrentBufferSeconds,
+                                            speedTestEnabled = speedTestEnabled,
+                                            onSpeedTestChange = container.preferences::setSpeedTestEnabled,
                                             viewModel = settingsViewModel,
                                             accountViewModel = accountViewModel,
                                             streamAddonsViewModel = streamAddonsViewModel,

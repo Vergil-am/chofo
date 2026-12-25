@@ -33,6 +33,8 @@ fun SettingsScreen(
     onThemeSelect: (AppTheme) -> Unit,
     torrentBufferSeconds: Int,
     onTorrentBufferChange: (Int) -> Unit,
+    speedTestEnabled: Boolean = true,
+    onSpeedTestChange: (Boolean) -> Unit = {},
     viewModel: SettingsViewModel,
     accountViewModel: dev.dogetime.ui.account.AccountViewModel,
     onSignIn: () -> Unit,
@@ -84,6 +86,8 @@ fun SettingsScreen(
         plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it) } // nuvio-plugins
 
         PlaybackSection(torrentBufferSeconds, onTorrentBufferChange)
+        Spacer(Modifier.height(36.dp))
+        SpeedTestSection(speedTestEnabled, onSpeedTestChange)
         Spacer(Modifier.height(36.dp))
         ThemeSection(currentTheme, onThemeSelect)
         Spacer(Modifier.height(36.dp))

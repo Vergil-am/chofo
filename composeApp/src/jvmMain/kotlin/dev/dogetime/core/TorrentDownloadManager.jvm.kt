@@ -99,6 +99,7 @@ actual class TorrentDownloadManager actual constructor(
         // Cancel existing job if active for this download item
         activeJobs[item.id]?.cancel()
 
+        val speedMeter = TorrentSpeedMeter(item.infoHash.lowercase())
         val job = scope.launch {
             // The subtitle is saved early (see below), so a resumed download already has it. Every
             // write goes through latest() so progress updates never wipe the saved subtitle.
@@ -236,6 +237,7 @@ actual class TorrentDownloadManager actual constructor(
                         requestResumeSave(targetHandle)
                     }
                     val st = targetHandle.status()
+                    speedMeter.report(st.downloadPayloadRate().toLong())
                     val fileProgressArray = runCatching { targetHandle.fileProgress() }.getOrNull()
                     val fileDone = (fileProgressArray?.getOrNull(videoIndex) ?: 0L).coerceIn(0L, targetFileSize)
                     val fileProgressRatio = (fileDone.toFloat() / targetFileSize.toFloat()).coerceIn(0f, 1f)
@@ -312,6 +314,7 @@ actual class TorrentDownloadManager actual constructor(
             } catch (e: Exception) {
                 fail(e.message ?: "Download failed")
             } finally {
+                speedMeter.stop()
                 activeJobs.remove(item.id)
             }
         }

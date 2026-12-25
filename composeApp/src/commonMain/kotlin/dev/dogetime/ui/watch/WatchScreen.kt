@@ -101,6 +101,7 @@ fun WatchScreen(
     val sourcesPanel = PlayerSidePanel("Sources", PlayerIcons.Sources) { close ->
         SourcesPanel(
             state = state,
+            target = target,
             onLoad = viewModel::loadSourcesForPanel,
             onSelectProvider = viewModel::selectProvider,
             onRetry = viewModel::loadTorrents,
@@ -175,6 +176,7 @@ fun WatchScreen(
                 addons = state.addons,
                 provider = state.provider,
                 torrents = state.torrents,
+                rate = remember(state.art, state.connection, target) { { option -> state.rate(option, target) } },
                 loadingMore = state.torrentsLoadingMore,
                 downloadChoice = state.downloadChoice,
                 onSelectProvider = viewModel::selectProvider,

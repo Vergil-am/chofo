@@ -52,8 +52,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dogetime.core.UiState
 import dev.dogetime.data.addons.StreamAddon
+import dev.dogetime.domain.StreamRating
 import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.TorrentOption
+import dev.dogetime.domain.bestFirst
 import dev.dogetime.ui.components.dragToScroll
 import dev.dogetime.ui.player.PlayerIcons
 
@@ -77,7 +79,7 @@ internal val TorrentOption.group: QualityGroup
     }
 
 /**
- * The [torrents] [provider] lists for the title, most seeders first, filtered by [QualityGroup]
+ * The [torrents] [provider] lists for the title, best first (see [bestFirst]), filtered by [QualityGroup]
  * (Full HD at first); picking one plays it. With [onChooseDownload], each row also has a download
  * button, which opens the download dialog for [downloadChoice].
  */
@@ -103,6 +105,8 @@ internal fun TorrentPicker(
     onResume: () -> Unit = {},
     /** More streams are on their way (plugins still answering). */
     loadingMore: Boolean = false,
+    /** How well a stream should play on this connection, or null if that can't be told. */
+    rate: (TorrentOption) -> StreamRating? = { null },
 ) {
     var group by remember(provider) { mutableStateOf(QualityGroup.FullHd) }
     // Read once: streams bigger than this can't be played from start to end on this device.
@@ -123,7 +127,7 @@ internal fun TorrentPicker(
                     is UiState.Success -> if (state.data.isEmpty()) {
                         Message("No streams found on $providerName for this title.", onRetry = onRetry)
                     } else {
-                        val shown = remember(state.data, group) { state.data.filter { it.group == group }.mostPeersFirst() }
+                        val shown = remember(state.data, group, rate) { state.data.filter { it.group == group }.bestFirst(rate) }
                         QualityChips(selected = group, onSelect = { group = it })
                         if (shown.isEmpty() && !loadingMore) {
                             Text(
@@ -146,6 +150,7 @@ internal fun TorrentPicker(
                                     option = option,
                                     showSource = mixed,
                                     freeSpace = freeSpace,
+                                    rating = rate(option),
                                     // TV: the remote starts on the best stream, unless there's one to resume.
                                     modifier = if (remembered == null && option === shown.first()) Modifier.initialFocus() else Modifier,
                                     onClick = { onPick(option) },
@@ -169,10 +174,6 @@ internal fun TorrentPicker(
         }
     }
 }
-
-/** Most seeders first, whichever source found them; streams with no seeder count last. */
-internal fun List<TorrentOption>.mostPeersFirst(): List<TorrentOption> =
-    sortedByDescending { it.seeders ?: -1 }
 
 /** Whether the list mixes streams from several sources (the Plugins list), so each row names its source. */
 internal fun List<TorrentOption>.isFromSeveralSources(): Boolean = mapNotNull { it.addonName }.distinct().size > 1
@@ -241,6 +242,8 @@ internal fun TorrentRow(
     freeSpace: Long? = null,
     /** Name the source that found it (when the list mixes several). */
     showSource: Boolean = false,
+    /** How well it should play on this connection, shown as a label. */
+    rating: StreamRating? = null,
 ) {
     val tooBig = freeSpace != null && option.isTorrent &&
         (option.size?.let(::parseSizeBytes) ?: 0L) > freeSpace
@@ -290,6 +293,7 @@ internal fun TorrentRow(
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
+                rating?.let { RatingLabel(it) }
                 Text(
                     text = listOfNotNull(
                         if (option.isTorrent) null else "Direct link",
@@ -341,6 +345,27 @@ internal fun TorrentRow(
         }
     }
     }
+}
+
+/** Tinted rather than filled, to stand apart from the quality and "Playing" labels. */
+@Composable
+private fun RatingLabel(rating: StreamRating) {
+    val (text, color) = when (rating) {
+        StreamRating.Smooth -> "Smooth" to Mocha.Green
+        StreamRating.MayBuffer -> "May buffer" to Mocha.Peach
+        StreamRating.TooHeavy -> "Too heavy" to Mocha.Red
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        color = color,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    )
 }
 
 @Composable

@@ -169,6 +169,7 @@ actual object Torrents {
         override val stream = CapturedStream(url, emptyMap())
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val speedMeter = TorrentSpeedMeter(hash.toHex())
         private val _progress = MutableStateFlow(TorrentProgress(hasMetadata = true, size = file.size))
         override val progress: StateFlow<TorrentProgress> = _progress
 
@@ -176,6 +177,7 @@ actual object Torrents {
             scope.launch {
                 while (isActive && handle.isValid) {
                     val status = handle.status()
+                    if (status.progress() < 1f) speedMeter.report(status.downloadPayloadRate().toLong()) else speedMeter.stop()
                     _progress.value = TorrentProgress(
                         hasMetadata = true,
                         peers = status.numPeers(),
@@ -186,7 +188,7 @@ actual object Torrents {
                     )
                     delay(STATUS_POLL_MS)
                 }
-            }
+            }.invokeOnCompletion { speedMeter.stop() }
         }
 
         override fun close() {

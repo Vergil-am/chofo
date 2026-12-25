@@ -16,6 +16,7 @@ import dev.dogetime.data.StreamPart
 import dev.dogetime.data.TorrentioApi
 import dev.dogetime.data.mergedStreams
 import dev.dogetime.data.WatchHistoryRepository
+import dev.dogetime.domain.ConnectionSpeed
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.MediaDetails
 import dev.dogetime.ui.details.EpisodesState
@@ -30,12 +31,14 @@ import kotlinx.coroutines.flow.stateIn
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.RememberedStream
+import dev.dogetime.domain.StreamRating
 import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.SubtitleGroup
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.VideoSource
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.extractInfoHash
+import dev.dogetime.domain.rateStream
 import kotlin.time.Clock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -95,7 +98,13 @@ data class WatchUiState(
     val episodePanel: EpisodePanelState = EpisodePanelState(),
     /** The title's logo and runtime, for the buffering screen. Null until looked up (or if that fails). */
     val art: TitleArt? = null,
+    /** How fast torrents have run on this connection. Null until some have. */
+    val connection: ConnectionSpeed? = null,
 )
+
+/** How well [option] should play here (see [rateStream]). */
+internal fun WatchUiState.rate(option: TorrentOption, target: WatchTarget): StreamRating? =
+    rateStream(option, target, art?.runtimeMinutes, connection)
 
 /** What the buffering screen needs of the title: its logo, and its runtime to size the buffer by. */
 data class TitleArt(val logoUrl: String?, val runtimeMinutes: Int?)
@@ -143,6 +152,7 @@ class WatchViewModel(
     /** Looks up the show's episodes for the player's panel. Without it, there's no episode list. */
     private val media: MediaRepository? = null,
     private val plugins: PluginStreams? = null, // nuvio-plugins
+    private val connectionSpeed: Flow<ConnectionSpeed?> = emptyFlow(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(WatchUiState(isCheckingRemembered = true))
@@ -253,6 +263,9 @@ class WatchViewModel(
                 // From the title's page: straight to the stream list, of the add-on used last time.
                 else -> openDefaultTorrents(remembered?.addonId)
             }
+        }
+        scope.launch {
+            connectionSpeed.collect { speed -> _state.update { it.copy(connection = speed) } }
         }
         media?.let { repository ->
             scope.launch {

@@ -1,5 +1,7 @@
 package dev.dogetime.ui.player
 
+import dev.dogetime.core.NetworkUse
+import kotlinx.coroutines.Job
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.TorrentDownloadManager
 import dev.dogetime.core.ViewModel
@@ -135,6 +137,7 @@ class PlayerViewModel(
     private var searchTarget: WatchTarget? = null
 
     init {
+        if (source is PlaybackSource.Stream) scope.coroutineContext[Job]?.let(NetworkUse::until)
         when (source) {
             is PlaybackSource.Stream -> start(
                 Playback(source.stream, source.title, source.target, source.mediaItem, source.remembered),

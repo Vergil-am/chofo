@@ -84,6 +84,20 @@ internal fun PlaybackSection(torrentBufferSeconds: Int, onTorrentBufferChange: (
     }
 }
 
+/** Whether the connection's speed is tested in the background. */
+@Composable
+internal fun SpeedTestSection(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    SectionHeader(
+        "Speed test",
+        "Tells which torrents will play smoothly. Downloads up to 10 MB from Cloudflare when the app starts and after torrents, never on mobile data",
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(true, false).forEach { option ->
+            FilterChip(selected = option == enabled, onClick = { onChange(option) }, label = { Text(if (option) "On" else "Off") })
+        }
+    }
+}
+
 @Composable
 internal fun ThemeSection(currentTheme: AppTheme, onThemeSelect: (AppTheme) -> Unit) {
     SectionHeader("Appearance", "Choose your color theme palette")
