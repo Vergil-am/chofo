@@ -2,8 +2,20 @@ package dev.dogetime.domain
 
 import dev.dogetime.core.parseSizeBytes
 
-/** How well a torrent should play while it downloads, as far as can be told without connecting to it. */
-enum class StreamRating { Smooth, MayBuffer, TooHeavy }
+/** How well a torrent should play while it downloads, as far as can be told without connecting to it. Best first. */
+enum class StreamRating {
+    Smooth,
+    MayBuffer,
+
+    /** Its seeders likely can't keep up with the video. */
+    WillBuffer,
+
+    /** The connection can't keep up with the video. */
+    TooHeavy,
+
+    /** Nobody is listed as having all of it. (That can be out of date, so it can still be tried.) */
+    WontPlay,
+}
 
 /** How fast torrents can be expected to run on this device's connection. */
 data class ConnectionSpeed(
@@ -19,20 +31,28 @@ private const val HEADROOM = 1.5
 private const val BYTES_PER_SECOND_PER_SEEDER = 190_000L
 
 /**
- * Rates [option] by the speed its video needs (size over running time), against [connection] and
- * its seeders. Null when that can't be told: a direct link, or the size, the running time, the
- * connection's speed or (when they decide it) the seeders are unknown.
+ * Rates [option]: without seeders it won't play, and otherwise by the speed its video needs (size
+ * over running time), against [connection] and its seeders. Null when that can't be told: a direct
+ * link, or the size, the running time or (when they decide it) the connection's speed or the
+ * seeders are unknown.
  */
 fun rateStream(option: TorrentOption, target: WatchTarget, runtimeMinutes: Int?, connection: ConnectionSpeed?): StreamRating? {
-    if (!option.isTorrent || connection == null || runtimeMinutes == null || runtimeMinutes <= 0) return null
-    if (!option.sizeIsOfOneVideo(target)) return null
+    if (!option.isTorrent) return null
+    if (option.seeders == 0) return StreamRating.WontPlay
+    if (runtimeMinutes == null || runtimeMinutes <= 0 || !option.sizeIsOfOneVideo(target)) return null
     val size = option.size?.let(::parseSizeBytes)?.takeIf { it > 0 } ?: return null
     val average = size / (runtimeMinutes * 60.0)
     val comfortable = average * HEADROOM
-    if (connection.bytesPerSecond < average && connection.isCertain) return StreamRating.TooHeavy
-    if (connection.bytesPerSecond < comfortable) return StreamRating.MayBuffer
-    val seeders = option.seeders ?: return null
-    return if (seeders * BYTES_PER_SECOND_PER_SEEDER >= comfortable) StreamRating.Smooth else StreamRating.MayBuffer
+    val fromSeeders = option.seeders?.let { it * BYTES_PER_SECOND_PER_SEEDER }
+    return when {
+        connection != null && connection.isCertain && connection.bytesPerSecond < average -> StreamRating.TooHeavy
+        fromSeeders != null && fromSeeders < average -> StreamRating.WillBuffer
+        connection == null -> null
+        connection.bytesPerSecond < comfortable -> StreamRating.MayBuffer
+        fromSeeders == null -> null
+        fromSeeders < comfortable -> StreamRating.MayBuffer
+        else -> StreamRating.Smooth
+    }
 }
 
 /**
@@ -50,16 +70,8 @@ internal fun isNamedForEpisode(release: String, episode: Int): Boolean {
         .containsMatchIn(release)
 }
 
-/** The ones likely to play smoothly first and the too heavy ones last; within those, most seeders first (no count last). */
+/** Best rating first; within one, most seeders first (no count last). Unrated ones go with [StreamRating.MayBuffer]. */
 internal fun List<TorrentOption>.bestFirst(rate: (TorrentOption) -> StreamRating?): List<TorrentOption> =
-    map { it to rate(it) }
-        .sortedWith(compareBy<Pair<TorrentOption, StreamRating?>> { it.second.order }.thenByDescending { it.first.seeders ?: -1 })
+    map { it to (rate(it) ?: StreamRating.MayBuffer) }
+        .sortedWith(compareBy<Pair<TorrentOption, StreamRating>> { it.second }.thenByDescending { it.first.seeders ?: -1 })
         .map { it.first }
-
-/** Unrated ones go with [StreamRating.MayBuffer]: neither known to be good nor bad. */
-private val StreamRating?.order: Int
-    get() = when (this) {
-        StreamRating.Smooth -> 0
-        StreamRating.MayBuffer, null -> 1
-        StreamRating.TooHeavy -> 2
-    }

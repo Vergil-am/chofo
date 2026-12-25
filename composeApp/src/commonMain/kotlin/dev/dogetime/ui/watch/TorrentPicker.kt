@@ -353,7 +353,9 @@ private fun RatingLabel(rating: StreamRating) {
     val (text, color) = when (rating) {
         StreamRating.Smooth -> "Smooth" to Mocha.Green
         StreamRating.MayBuffer -> "May buffer" to Mocha.Peach
+        StreamRating.WillBuffer -> "Will buffer" to Mocha.Red
         StreamRating.TooHeavy -> "Too heavy" to Mocha.Red
+        StreamRating.WontPlay -> "Won't play" to Mocha.Subtext0
     }
     Text(
         text = text,

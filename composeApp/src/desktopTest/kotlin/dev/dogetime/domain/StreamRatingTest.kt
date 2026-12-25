@@ -31,9 +31,17 @@ class StreamRatingTest {
 
     @Test
     fun fewSeedersLowerTheRating() {
-        assertEquals(StreamRating.MayBuffer, rate(torrent("8 GB", 3), mbit(100)))
-        assertEquals(StreamRating.MayBuffer, rate(torrent("8 GB", 0), mbit(100)))
+        assertEquals(StreamRating.MayBuffer, rate(torrent("8 GB", 8), mbit(100)))
+        assertEquals(StreamRating.WillBuffer, rate(torrent("8 GB", 3), mbit(100)))
+        assertEquals(StreamRating.WillBuffer, rate(torrent("8 GB", 3), null), "whatever the connection")
+        assertEquals(StreamRating.TooHeavy, rate(torrent("8 GB", 3), mbit(5)))
         assertEquals(StreamRating.Smooth, rate(torrent("1 GB", 3), mbit(100)))
+    }
+
+    @Test
+    fun wontPlayWithoutSeeders() {
+        assertEquals(StreamRating.WontPlay, rate(torrent("8 GB", 0), mbit(100)))
+        assertEquals(StreamRating.WontPlay, rate(torrent(null, 0), null, minutes = null))
     }
 
     @Test
@@ -69,9 +77,10 @@ class StreamRatingTest {
         val some = torrent("8 GB", 50, "some")
         val many = torrent("8 GB", 100, "many")
         val unknown = torrent(null, 300, "unknown")
-        val all = listOf(heavy, few, some, many, unknown)
-        assertEquals(listOf(many, some, unknown, few, heavy), all.bestFirst { rate(it, mbit(20)) })
-        // Without a known speed: by seeders, as before.
-        assertEquals(listOf(heavy, unknown, many, some, few), all.bestFirst { rate(it, null) })
+        val dead = torrent("1 GB", 0, "dead")
+        val all = listOf(dead, heavy, few, some, many, unknown)
+        assertEquals(listOf(many, some, unknown, few, heavy, dead), all.bestFirst { rate(it, mbit(20)) })
+        // Without a known speed: by seeders, but for the ones with too few.
+        assertEquals(listOf(heavy, unknown, many, some, few, dead), all.bestFirst { rate(it, null) })
     }
 }
