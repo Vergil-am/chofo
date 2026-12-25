@@ -75,8 +75,8 @@ class PluginStreams(private val manager: PluginManager) {
 
     private fun part(scraper: PluginScraper, request: PluginRequest, rank: Int = 0) =
         StreamPart(scraper.name, noTimeout = true, rank = rank) { onFound ->
-            manager.streams(scraper.key, request) { early -> onFound(early.mapNotNull { it.toOption(scraper.name) }) }
-                .mapNotNull { it.toOption(scraper.name) }
+            manager.streams(scraper.key, request) { early -> onFound(early.mapNotNull { it.toOption(scraper.name, scraper.contentLanguage) }) }
+                .mapNotNull { it.toOption(scraper.name, scraper.contentLanguage) }
         }
 
     private fun request(target: WatchTarget, isAnime: Boolean): PluginRequest {
@@ -103,7 +103,7 @@ class PluginStreams(private val manager: PluginManager) {
 }
 
 /** A plugin's stream as a [TorrentOption]: a direct link with its headers, or a magnet. */
-internal fun PluginStream.toOption(pluginName: String): TorrentOption? {
+internal fun PluginStream.toOption(pluginName: String, pluginLanguages: List<String> = emptyList()): TorrentOption? {
     val magnet = when {
         url.startsWith("magnet:", ignoreCase = true) -> url
         infoHash != null && !url.startsWith("http", ignoreCase = true) -> "magnet:?xt=urn:btih:$infoHash"
@@ -127,6 +127,7 @@ internal fun PluginStream.toOption(pluginName: String): TorrentOption? {
         directUrl = if (magnet == null) url else null,
         headers = if (magnet == null) headers else emptyMap(),
         hidesSeeking = magnet == null && hidesSeeking,
+        language = languageLabel(language, pluginLanguages),
     )
 }
 

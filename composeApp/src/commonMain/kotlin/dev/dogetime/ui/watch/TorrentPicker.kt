@@ -265,6 +265,19 @@ internal fun TorrentRow(
                         .background(if (option.group == QualityGroup.UltraHd) Mocha.Peach else Mocha.Text)
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
+                option.language?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Mocha.Crust,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.secondary)
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
                 if (isPlaying) {
                     Text(
                         text = "Playing",

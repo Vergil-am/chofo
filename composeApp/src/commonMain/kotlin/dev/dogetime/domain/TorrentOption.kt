@@ -23,6 +23,8 @@ data class TorrentOption(
     val headers: Map<String, String> = emptyMap(),
     /** See `CapturedStream.hidesSeeking`. */
     val hidesSeeking: Boolean = false,
+    /** Short label of its languages, "AR" or "EN, HI": the stream's own, or else all its plugin's. */
+    val language: String? = null,
 ) {
     /** A torrent, as opposed to a direct link: only these can be downloaded. */
     val isTorrent: Boolean get() = directUrl == null
