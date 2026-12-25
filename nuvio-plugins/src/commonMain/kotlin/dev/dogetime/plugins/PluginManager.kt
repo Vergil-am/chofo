@@ -89,14 +89,13 @@ class PluginManager(
     }
 
     /**
-     * The plugins that should be offered for [type] (`movie` / `tv`): switched on, and the master
-     * switch on. Hayase extensions only for anime ([isAnime]).
+     * The plugins that should be offered for [type] (`movie` / `tv`): switched on, like their
+     * repository and the master switch, in the repositories' order. Hayase extensions only for anime ([isAnime]).
      */
     suspend fun scrapersFor(type: String, isAnime: Boolean = false): List<PluginScraper> {
         loaded.await()
-        val s = _state.value
-        if (!s.enabled || engine == null) return emptyList()
-        return s.scrapers.filter { it.enabled && it.runsFor(type, isAnime) }
+        if (engine == null) return emptyList()
+        return _state.value.activeScrapers.filter { it.runsFor(type, isAnime) }
     }
 
     suspend fun scraper(key: String): PluginScraper? {
@@ -104,8 +103,11 @@ class PluginManager(
         return _state.value.scrapers.firstOrNull { it.key == key }
     }
 
-    /** Runs the plugin [scraperKey] for [request]. Throws [PluginException] when it fails. */
-    suspend fun streams(scraperKey: String, request: PluginRequest): List<PluginStream> {
+    /**
+     * Runs the plugin [scraperKey] for [request]. Throws [PluginException] when it fails.
+     * [onStreams] gets the streams it hands over before it's done (see [PluginEngine.getStreams]).
+     */
+    suspend fun streams(scraperKey: String, request: PluginRequest, onStreams: (List<PluginStream>) -> Unit = {}): List<PluginStream> {
         val engine = engine ?: throw PluginException("Plugins aren't available on this device.")
         val scraper = scraper(scraperKey) ?: throw PluginException("That plugin isn't installed anymore.")
         val code = code(scraper) ?: throw PluginException("${scraper.name}'s code is missing. Refresh its repository.")
@@ -113,9 +115,9 @@ class PluginManager(
             // Hayase extensions search by AniList / AniDB ids and titles, which only anime (from Kitsu) has.
             val kitsuId = request.kitsuId ?: return emptyList()
             val query = animeLookup.query(kitsuId, request.type, request.episode)
-            return engine.getStreams(scraper, code, request.copy(hayaseQuery = query))
+            return engine.getStreams(scraper, code, request.copy(hayaseQuery = query), onStreams)
         }
-        return engine.getStreams(scraper, code, request.copy(type = scraper.mediaTypeFor(request.type)))
+        return engine.getStreams(scraper, code, request.copy(type = scraper.mediaTypeFor(request.type)), onStreams)
     }
 
     /** Reads the manifest at [input] (a manifest link, or the folder it's in) and installs its plugins. */
@@ -203,6 +205,21 @@ class PluginManager(
 
     suspend fun setEnabled(enabled: Boolean) = mutex.withLock { save(_state.value.copy(enabled = enabled)) }
 
+    /** Switches all of a repository's plugins on or off at once, keeping each one's own switch. */
+    suspend fun setRepositoryEnabled(manifestUrl: String, enabled: Boolean) = mutex.withLock {
+        val s = _state.value
+        save(s.copy(repositories = s.repositories.map { if (it.manifestUrl == manifestUrl) it.copy(enabled = enabled) else it }))
+    }
+
+    /** Moves a repository [by] places down the list (up when negative), stopping at either end. */
+    suspend fun moveRepository(manifestUrl: String, by: Int) = mutex.withLock {
+        val s = _state.value
+        val from = s.repositories.indexOfFirst { it.manifestUrl == manifestUrl }
+        if (from < 0) return@withLock
+        val to = (from + by).coerceIn(s.repositories.indices)
+        if (to != from) save(s.copy(repositories = s.repositories.toMutableList().apply { add(to, removeAt(from)) }))
+    }
+
     suspend fun setScraperEnabled(key: String, enabled: Boolean) = mutex.withLock {
         val s = _state.value
         save(s.copy(scrapers = s.scrapers.map { if (it.key == key) it.copy(enabled = enabled && it.manifestEnabled) else it }))
@@ -275,7 +292,7 @@ class PluginManager(
             val index = s.repositories.indexOfFirst { it.manifestUrl == manifestUrl }
             save(
                 s.copy(
-                    repositories = if (index >= 0) repos.toMutableList().apply { add(index, repo) } else repos + repo,
+                    repositories = if (index >= 0) repos.toMutableList().apply { add(index, repo.copy(enabled = s.repositories[index].enabled)) } else repos + repo,
                     scrapers = s.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
                 ),
             )

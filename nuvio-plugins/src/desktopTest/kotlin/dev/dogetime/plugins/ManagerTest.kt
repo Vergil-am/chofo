@@ -86,6 +86,37 @@ class ManagerTest {
         withTimeout(10_000) { state.first { it.repositories.size == count } }
 
     @Test
+    fun repositoriesCanBeReorderedAndKeepTheirPlaceWhenRefreshed() = runBlocking {
+        val m = manager()
+        val (first, second) = defaults
+        m.addRepository(first)
+        m.addRepository(second)
+        assertEquals(listOf("one", "t"), m.scrapersFor(TYPE_MOVIE).map { it.id })
+
+        m.moveRepository(second, -1)
+        m.moveRepository(second, -1) // already first
+        m.refresh(second)
+        assertEquals(listOf(second, first), m.state.value.repositories.map { it.manifestUrl })
+        assertEquals(listOf("t", "one"), m.scrapersFor(TYPE_MOVIE).map { it.id })
+        assertEquals(listOf(second, first), manager().loadedState.first().repositories.map { it.manifestUrl }, "saved")
+    }
+
+    @Test
+    fun aRepositorySwitchedOffRunsNothingAndKeepsItsPluginsSwitches() = runBlocking {
+        val m = manager()
+        val url = defaults.first()
+        m.addRepository(url)
+        m.setScraperEnabled("$url#series", false)
+
+        m.setRepositoryEnabled(url, false)
+        m.refresh(url)
+        assertEquals(emptyList(), m.scrapersFor(TYPE_TV), "still off after a refresh")
+
+        m.setRepositoryEnabled(url, true)
+        assertEquals(listOf("one"), m.scrapersFor(TYPE_TV).map { it.id })
+    }
+
+    @Test
     fun addsARepositoryAndRunsItsPlugins() = runBlocking {
         val m = manager()
         val repo = m.addRepository("repo.example.com/plugins/")

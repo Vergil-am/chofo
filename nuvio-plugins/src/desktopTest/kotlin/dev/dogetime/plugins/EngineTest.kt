@@ -9,6 +9,7 @@ import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,6 +47,7 @@ class EngineTest {
                     """{"method":"${request.method.value}","ua":"${request.headers[HttpHeaders.UserAgent]}","referer":"${request.headers[HttpHeaders.Referrer]}"}""",
                 )
                 url == "https://site.example.com/bytes" -> respond(ByteReadChannel(byteArrayOf(1, 2, 3, (-1).toByte())))
+                url == "https://site.example.com/hangs" -> { delay(20_000); respond("too late") }
                 else -> respond("not found", HttpStatusCode.NotFound)
             }
         },
@@ -54,6 +56,45 @@ class EngineTest {
     private val engine = createPluginEngine(http, PluginEnvironment(tmdbApiKey = "tmdb-key", log = { _, line -> logs += line }))!!
 
     private fun run(code: String, request: PluginRequest = movie) = runBlocking { engine.getStreams(scraper, code, request) }
+
+    @Test
+    fun anAbandonedRequestDoesNotHoldBackTheAnswer() {
+        val started = System.currentTimeMillis()
+        val streams = run(
+            """
+            module.exports = { getStreams: async function () {
+              fetch('https://site.example.com/hangs').catch(function () {});
+              setTimeout(function () {}, 20000);
+              await fetch('https://site.example.com/echo');
+              return [{ name: 'Fast', url: 'https://cdn.example.com/fast.mp4' }];
+            } };
+            """.trimIndent(),
+        )
+        assertEquals(listOf("https://cdn.example.com/fast.mp4"), streams.map { it.url })
+        assertTrue(System.currentTimeMillis() - started < 10_000, "waited for the abandoned request")
+    }
+
+    @Test
+    fun handsOverStreamsBeforeThePluginIsDone() {
+        val early = mutableListOf<String>()
+        var earlyWhenDone = -1
+        val code = """
+            module.exports = { getStreams: async function () {
+              var out = [];
+              for (var i = 1; i <= 2; i++) {
+                var s = { name: 'S' + i, url: 'https://cdn.example.com/' + i + '.mp4' };
+                out.push(s); onStream(s);
+                await new Promise(function (r) { setTimeout(r, 50); });
+              }
+              console.log('done');
+              return out;
+            } };
+        """.trimIndent()
+        val quick = createPluginEngine(http, PluginEnvironment(log = { _, line -> if ("done" in line) earlyWhenDone = early.size }))!!
+        val streams = runBlocking { quick.getStreams(scraper, code, movie) { batch -> early += batch.map { it.url } } }
+        assertEquals(2, earlyWhenDone)
+        assertEquals(streams.map { it.url }, early)
+    }
 
     @Test
     fun runsAnAsyncPluginThatFetchesJson() {
@@ -206,7 +247,7 @@ class EngineTest {
             """
             function getStreams(id, type, s, e) {
               return Promise.resolve([
-                { name: id + ' ' + type + ' ' + s + ' ' + e, url: 'https://x.example.com/ok' },
+                { name: id + ' ' + type + ' ' + s + ' ' + e, url: 'https://x.example.com/ok', hidesSeeking: true },
                 { name: 'no url' },
                 { title: 'object url', url: { url: 'https://x.example.com/obj' }, behaviorHints: { proxyHeaders: { request: { Origin: 'https://o.example.com' } } } },
               ]);
@@ -217,6 +258,7 @@ class EngineTest {
         )
         assertEquals(2, streams.size)
         assertEquals("1399 tv 2 5", streams[0].name)
+        assertEquals(listOf(true, false), streams.map { it.hidesSeeking })
         assertEquals("https://x.example.com/obj", streams[1].url)
         assertEquals(mapOf("Origin" to "https://o.example.com"), streams[1].headers)
     }

@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.map
  * Nuvio plugins as one stream source in the watch flow: a single "Direct links" provider next to
  * "Torrents" (the Stremio add-ons), whose list is every enabled plugin's streams together. It's a [StreamAddon]
  * with the id [ADDON_ID], so the picker, the player's sources panel and "resume" treat it like
- * any add-on. Streams show up as each plugin finishes, grouped under the plugin's name.
+ * any add-on. Streams show up as each plugin finds them, grouped under the plugin's name.
  * Hayase torrent extensions are installed the same way, but their results join "Torrents" for anime.
  *
  * Part of the removable Nuvio plugin support (see the `nuvio-plugins` module).
@@ -34,7 +34,7 @@ class PluginStreams(private val manager: PluginManager) {
     /** The "Direct links" provider when at least one enabled Nuvio plugin can list streams for [target]. */
     fun addonsFor(target: WatchTarget): Flow<List<StreamAddon>> = manager.loadedState.map { state ->
         val type = target.pluginType
-        val any = state.enabled && manager.isSupported && state.scrapers.any { it.enabled && !it.isHayase && it.supports(type) }
+        val any = manager.isSupported && state.activeScrapers.any { !it.isHayase && it.supports(type) }
         if (any) listOf(ADDON) else emptyList()
     }
 
@@ -44,20 +44,22 @@ class PluginStreams(private val manager: PluginManager) {
      */
     fun hasTorrentsFor(target: WatchTarget, isAnime: Boolean = false): Flow<Boolean> = manager.loadedState.map { state ->
         val anime = isAnime || target.kitsuId != null
-        state.enabled && manager.isSupported && state.scrapers.any { it.enabled && it.isHayase && it.runsFor(target.pluginType, anime) }
+        manager.isSupported && state.activeScrapers.any { it.isHayase && it.runsFor(target.pluginType, anime) }
     }
 
     fun owns(addon: StreamAddon): Boolean = addon.id == ADDON_ID
 
     /**
-     * Runs every enabled Nuvio plugin for [target] at once. Each time one finishes, emits everything
-     * found so far, grouped by plugin in the order they answered (see [mergedStreams]). A plugin that
-     * fails is left out. No time limit is added here: the engine's own (30 s) only starts once a
+     * Runs every enabled Nuvio plugin for [target] at once. Each time one finds a stream (plugins
+     * that report them early) or finishes, emits everything found so far, grouped by plugin: in the
+     * repositories' order, then the order they answered (see [mergedStreams]). A plugin that fails is left out. No time limit is added here: the engine's own (30 s) only starts once a
      * plugin runs, so plugins waiting for their turn (a few run at once) don't time out in the queue.
      */
     fun streamUpdates(target: WatchTarget): Flow<List<TorrentOption>> = flow {
         val request = request(target, isAnime = false)
-        val parts = manager.scrapersFor(target.pluginType).filterNot { it.isHayase }.map { part(it, request) }
+        val order = manager.state.value.repositories.map { it.manifestUrl }
+        val parts = manager.scrapersFor(target.pluginType).filterNot { it.isHayase }
+            .map { part(it, request, rank = order.indexOf(it.repositoryUrl)) }
         emitAll(mergedStreams(parts, timeoutMs = null))
     }
 
@@ -71,8 +73,11 @@ class PluginStreams(private val manager: PluginManager) {
         return manager.scrapersFor(target.pluginType, isAnime = true).filter { it.isHayase }.map { part(it, request) }
     }
 
-    private fun part(scraper: PluginScraper, request: PluginRequest) =
-        StreamPart(scraper.name, noTimeout = true) { manager.streams(scraper.key, request).mapNotNull { it.toOption(scraper.name) } }
+    private fun part(scraper: PluginScraper, request: PluginRequest, rank: Int = 0) =
+        StreamPart(scraper.name, noTimeout = true, rank = rank) { onFound ->
+            manager.streams(scraper.key, request) { early -> onFound(early.mapNotNull { it.toOption(scraper.name) }) }
+                .mapNotNull { it.toOption(scraper.name) }
+        }
 
     private fun request(target: WatchTarget, isAnime: Boolean): PluginRequest {
         // Anime is listed from Kitsu, so its id is Kitsu's; targets made from a details screen don't
@@ -121,6 +126,7 @@ internal fun PluginStream.toOption(pluginName: String): TorrentOption? {
         addonName = pluginName,
         directUrl = if (magnet == null) url else null,
         headers = if (magnet == null) headers else emptyMap(),
+        hidesSeeking = magnet == null && hidesSeeking,
     )
 }
 

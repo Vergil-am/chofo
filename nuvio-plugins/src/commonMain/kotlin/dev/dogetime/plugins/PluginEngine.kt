@@ -4,7 +4,16 @@ import io.ktor.client.HttpClient
 
 /** Runs a plugin's code and returns the streams its `getStreams` resolved to. */
 interface PluginEngine {
-    suspend fun getStreams(scraper: PluginScraper, code: String, request: PluginRequest): List<PluginStream>
+    /**
+     * [onStreams] gets streams while the plugin is still working, when it hands them to the global
+     * `onStream(stream)`; the returned list has them too. It's called on the engine's thread.
+     */
+    suspend fun getStreams(
+        scraper: PluginScraper,
+        code: String,
+        request: PluginRequest,
+        onStreams: (List<PluginStream>) -> Unit = {},
+    ): List<PluginStream>
 }
 
 /** Values plugins can read as globals. */

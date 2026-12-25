@@ -15,7 +15,10 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -46,18 +49,28 @@ internal class QuickJsPluginEngine(
     private val fetchClient = FetchBridge.clientFrom(http)
     private val semaphore = Semaphore(MAX_CONCURRENT)
 
-    override suspend fun getStreams(scraper: PluginScraper, code: String, request: PluginRequest): List<PluginStream> =
+    override suspend fun getStreams(
+        scraper: PluginScraper,
+        code: String,
+        request: PluginRequest,
+        onStreams: (List<PluginStream>) -> Unit,
+    ): List<PluginStream> =
         semaphore.withPermit {
             withContext(dispatcher) {
                 try {
-                    withTimeout(timeoutMs) { run(scraper, code, request) }
+                    withTimeout(timeoutMs) { run(scraper, code, request, onStreams) }
                 } catch (e: TimeoutCancellationException) {
                     throw PluginException("${scraper.name} took too long to answer.", e)
                 }
             }
         }
 
-    private suspend fun run(scraper: PluginScraper, code: String, request: PluginRequest): List<PluginStream> {
+    private suspend fun run(
+        scraper: PluginScraper,
+        code: String,
+        request: PluginRequest,
+        onStreams: (List<PluginStream>) -> Unit,
+    ): List<PluginStream> {
         val fetch = FetchBridge(fetchClient)
         val dom = DomBridge()
         val result = CompletableDeferred<String>()
@@ -67,12 +80,18 @@ internal class QuickJsPluginEngine(
                 with(js) {
                     evaluationTimeoutMillis = timeoutMs
                     memoryLimit = MEMORY_LIMIT_BYTES
-                    bind(scraper, fetch, dom, result)
+                    bind(scraper, fetch, dom, result, onStreams)
                     evaluate<Any?>(Polyfill.source, "polyfill.js", false)
                     evaluate<Any?>(globals(scraper), "globals.js", false)
                     evaluate<Any?>(wrapModule(if (scraper.isHayase) esModuleToCommonJs(code) else code), "${scraper.id}.js", false)
-                    evaluate<Any?>(if (scraper.isHayase) hayaseCallScript(scraper, request) else callScript(request), "call.js", false)
-                    result.await()
+                    // evaluate() returns once every request and timer the plugin started has ended, even ones it
+                    // gave up on, so a host that hangs would hold back (and time out) a finished answer.
+                    coroutineScope {
+                        val call = launch {
+                            evaluate<Any?>(if (scraper.isHayase) hayaseCallScript(scraper, request) else callScript(request), "call.js", false)
+                        }
+                        result.await().also { call.cancelAndJoin() }
+                    }
                 }
             } finally {
                 closeRuntime(js)
@@ -95,8 +114,15 @@ internal class QuickJsPluginEngine(
 
     private fun closeRuntime(js: QuickJs) = synchronized(runtimeLifecycleLock) { js.close() }
 
-    private fun QuickJs.bind(scraper: PluginScraper, fetch: FetchBridge, dom: DomBridge, result: CompletableDeferred<String>) {
+    private fun QuickJs.bind(
+        scraper: PluginScraper,
+        fetch: FetchBridge,
+        dom: DomBridge,
+        result: CompletableDeferred<String>,
+        onStreams: (List<PluginStream>) -> Unit,
+    ) {
         func("__host_log") { args -> environment.log(scraper.key, "[${args.str(0)}] ${args.str(1)}"); null }
+        func("__host_stream") { args -> parseStreams(args.str(0)).takeIf { it.isNotEmpty() }?.let(onStreams); null }
         func("__host_done") { args -> result.complete(args.str(0)); null }
         func("__host_fail") { args -> result.completeExceptionally(PluginException("${scraper.name} failed: ${args.str(0)}")); null }
         asyncFunc("__host_sleep") { args -> delay(args.long(0).coerceIn(0, timeoutMs)); null }
@@ -139,6 +165,8 @@ internal class QuickJsPluginEngine(
               g.TMDB_API_KEY = v.TMDB_API_KEY;
               g.SCRAPER_ID = v.SCRAPER_ID;
               g.SCRAPER_SETTINGS = {};
+              // Shows a stream (or several) right away, before getStreams is done; it should still return them all.
+              g.onStream = function (s) { __host_stream(JSON.stringify([].concat(s))); };
             })(globalThis);
         """.trimIndent()
     }
@@ -294,6 +322,7 @@ internal class QuickJsPluginEngine(
                     seeders = (o["seeders"] as? JsonPrimitive)?.intOrNull ?: o.string("seeders")?.toIntOrNull(),
                     infoHash = o.string("infoHash"),
                     headers = o["headers"].stringMap().ifEmpty { proxyHeaders.stringMap() },
+                    hidesSeeking = o.string("hidesSeeking") == "true",
                     subtitles = (o["subtitles"] as? JsonArray).orEmpty().mapNotNull { s ->
                         val so = s as? JsonObject ?: return@mapNotNull null
                         PluginSubtitle(

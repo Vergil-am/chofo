@@ -98,6 +98,15 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
         scope.launch { manager.setEnabled(enabled) }
     }
 
+    fun setRepositoryEnabled(repo: PluginRepository, enabled: Boolean) {
+        scope.launch { manager.setRepositoryEnabled(repo.manifestUrl, enabled) }
+    }
+
+    /** Moves [repo] [by] places down the list (up when negative). */
+    fun move(repo: PluginRepository, by: Int) {
+        scope.launch { manager.moveRepository(repo.manifestUrl, by) }
+    }
+
     fun setScraperEnabled(scraper: PluginScraper, enabled: Boolean) {
         scope.launch { manager.setScraperEnabled(scraper.key, enabled) }
     }

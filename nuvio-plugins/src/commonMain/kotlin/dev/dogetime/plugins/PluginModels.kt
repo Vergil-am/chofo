@@ -13,6 +13,8 @@ data class PluginRepository(
     val updatedAt: Long = 0L,
     /** Plugins whose code couldn't be downloaded last time. Refreshing tries them again. */
     val failedPlugins: List<String> = emptyList(),
+    /** Off: none of its plugins run, whatever their own switches say (those are kept). */
+    val enabled: Boolean = true,
 )
 
 /** One plugin ("scraper" in Nuvio's manifests) from a [PluginRepository]. Its code is stored apart. */
@@ -60,9 +62,16 @@ data class PluginScraper(
 data class PluginsState(
     /** The master switch: when off, no plugin runs. */
     val enabled: Boolean = true,
+    /** In the user's order: the first one's plugins start first and are listed first. */
     val repositories: List<PluginRepository> = emptyList(),
     val scrapers: List<PluginScraper> = emptyList(),
-)
+) {
+    /** The plugins that may run (every switch on), in the order of their repositories. */
+    val activeScrapers: List<PluginScraper>
+        get() = if (!enabled) emptyList() else repositories.filter { it.enabled }.flatMap { repo ->
+            scrapers.filter { it.enabled && it.repositoryUrl == repo.manifestUrl }
+        }
+}
 
 /** What to look streams up for. [tmdbId] is TMDB's id, as plugins expect. */
 data class PluginRequest(
@@ -96,6 +105,8 @@ data class PluginStream(
     val infoHash: String? = null,
     /** Headers the URL must be requested with (Referer, User-Agent, Origin…). */
     val headers: Map<String, String> = emptyMap(),
+    /** The plugin's `hidesSeeking: true`: its server can seek but doesn't announce it (no `Accept-Ranges`). */
+    val hidesSeeking: Boolean = false,
     val subtitles: List<PluginSubtitle> = emptyList(),
 )
 

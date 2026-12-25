@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,51 +133,72 @@ fun PluginsSection(
         if (plugins.repositories.isEmpty()) {
             Text("No plugin repositories added.", style = MaterialTheme.typography.bodyMedium)
         }
-        plugins.repositories.forEachIndexed { index, repo ->
+        if (plugins.repositories.size > 1) {
+            Text(
+                text = "Repositories higher up start first, and their direct links are listed first.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Keyed, so a repository keeps its open state and the focus (TV remotes) when it moves.
+        plugins.repositories.forEachIndexed { index, repo -> key(repo.manifestUrl) {
             if (index > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
             // Collapsed to one row per repository; tap it to see and manage its providers.
             var expanded by rememberSaveable(repo.manifestUrl) { mutableStateOf(startExpanded) }
             val providers = plugins.scrapers.filter { it.repositoryUrl == repo.manifestUrl }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClickLabel = if (expanded) "Hide providers" else "Show providers") { expanded = !expanded }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(onClickLabel = if (expanded) "Hide providers" else "Show providers") { expanded = !expanded }
+                        .padding(vertical = 4.dp)
+                        .alpha(if (repo.enabled) 1f else 0.5f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = if (expanded) "▾" else "▸",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text(repo.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = if (expanded) "▾" else "▸",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = "${providers.size} provider${if (providers.size == 1) "" else "s"} · " +
+                                if (repo.enabled) "${providers.count { it.enabled }} on" else "repository off",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Column(Modifier.weight(1f)) {
-                            Text(repo.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = listOfNotNull(repo.version?.let { "v$it" }, repo.manifestUrl.substringAfter("://").substringBefore('/'))
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (repo.failedPlugins.isNotEmpty()) {
                             Text(
-                                text = "${providers.size} provider${if (providers.size == 1) "" else "s"} · ${providers.count { it.enabled }} on",
+                                text = "Couldn't download: ${repo.failedPlugins.joinToString(", ")}. Refresh to try again.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.error,
                             )
-                            Text(
-                                text = listOfNotNull(repo.version?.let { "v$it" }, repo.manifestUrl.substringAfter("://").substringBefore('/'))
-                                    .joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (repo.failedPlugins.isNotEmpty()) {
-                                Text(
-                                    text = "Couldn't download: ${repo.failedPlugins.joinToString(", ")}. Refresh to try again.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
                         }
                     }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ChoicePill(
+                        text = if (repo.enabled) "On" else "Off",
+                        selected = repo.enabled,
+                        onClick = { viewModel.setRepositoryEnabled(repo, !repo.enabled) },
+                        modifier = Modifier.semantics { contentDescription = "${repo.name}: ${if (repo.enabled) "on" else "off"}" },
+                    )
+                    if (plugins.repositories.size > 1) {
+                        MoveButton("↑", "Move ${repo.name} up", enabled = index > 0) { viewModel.move(repo, -1) }
+                        MoveButton("↓", "Move ${repo.name} down", enabled = index < plugins.repositories.lastIndex) { viewModel.move(repo, 1) }
+                    }
+                    Spacer(Modifier.weight(1f))
                     if (repo.manifestUrl in ui.refreshing) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
@@ -190,12 +216,24 @@ fun PluginsSection(
                     )
                 }
             }
-        }
+        } }
         if (viewModel.hasMissingDefaults(plugins)) {
             TextButton(onClick = viewModel::restoreDefaults, enabled = !ui.isAdding) { Text("Restore the built-in repositories") }
         }
     }
     Spacer(Modifier.height(36.dp))
+}
+
+@Composable
+private fun MoveButton(arrow: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        contentPadding = PaddingValues(0.dp),
+        modifier = Modifier.size(40.dp).semantics { contentDescription = description },
+    ) {
+        Text(arrow, style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable

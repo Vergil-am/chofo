@@ -74,6 +74,7 @@ class PluginsSectionSnapshot {
             manager.addRepository("https://codeberg.example/eclipsia/manifest.json")
             manager.addRepository("https://raw.example/asura/manifest.json")
             manager.setScraperEnabled(manager.state.value.scrapers.first { it.id == "fyndra" }.key, false)
+            manager.setRepositoryEnabled("https://raw.example/asura/manifest.json", false)
         }
         for ((name, expanded) in listOf("collapsed" to false, "expanded" to true)) {
             ImageComposeScene(width = 412 * 2, height = 900 * 2, density = Density(2f)) {
