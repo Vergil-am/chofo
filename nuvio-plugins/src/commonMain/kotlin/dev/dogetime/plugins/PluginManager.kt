@@ -292,12 +292,22 @@ class PluginManager(
             val index = s.repositories.indexOfFirst { it.manifestUrl == manifestUrl }
             save(
                 s.copy(
-                    repositories = if (index >= 0) repos.toMutableList().apply { add(index, repo.copy(enabled = s.repositories[index].enabled)) } else repos + repo,
+                    repositories = repos.toMutableList().apply {
+                        if (index >= 0) add(index, repo.copy(enabled = s.repositories[index].enabled))
+                        else add(placeForNew(manifestUrl, repos), repo)
+                    },
                     scrapers = s.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
                 ),
             )
         }
         return repo
+    }
+
+    /** Where a new repository goes: a default one before the defaults listed after it, any other last. */
+    private fun placeForNew(manifestUrl: String, repos: List<PluginRepository>): Int {
+        val rank = defaultRepositories.indexOf(manifestUrl)
+        if (rank < 0) return repos.size
+        return repos.indexOfFirst { defaultRepositories.indexOf(it.manifestUrl) > rank }.takeIf { it >= 0 } ?: repos.size
     }
 
     private suspend fun download(url: String, what: String): String {

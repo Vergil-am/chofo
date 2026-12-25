@@ -6,6 +6,8 @@ package dev.dogetime.data.plugins
  * built-in repositories".
  */
 val DefaultPluginRepositories = listOf(
+    // Chofo plugins: our own, mostly Arabic subs and dubs
+    CHOFO,
     // Eclipsia
     "https://codeberg.org/api/v1/repos/eclipsia/nuvio-plugin/raw/manifest.json",
     // CENSORED's Repo
@@ -19,6 +21,7 @@ val DefaultPluginRepositories = listOf(
 )
 
 /** The defaults that came after the first version: existing installs get these once. */
-val LaterDefaultPluginRepositories = listOf(ANITORRENT)
+val LaterDefaultPluginRepositories = listOf(CHOFO, ANITORRENT)
 
+private const val CHOFO = "https://raw.githubusercontent.com/Vergil-am/chofo-plugins/main/dist/manifest.json"
 private const val ANITORRENT = "https://raw.githubusercontent.com/anh9000/anitorrent/main/hayase/index.json"

@@ -239,9 +239,9 @@ class ManagerTest {
         delay(500)
         assertEquals(listOf(defaults[1]), second.state.value.repositories.map { it.manifestUrl })
 
-        // "Restore the built-in repositories" puts it back.
+        // "Restore the built-in repositories" puts it back in its place.
         second.restoreDefaults()
-        assertEquals(defaults.toSet(), second.state.value.repositories.map { it.manifestUrl }.toSet())
+        assertEquals(defaults, second.state.value.repositories.map { it.manifestUrl })
     }
 
     @Test
@@ -259,6 +259,15 @@ class ManagerTest {
         val again = manager(defaults, later = defaults.drop(1))
         delay(500)
         assertEquals(listOf(defaults[0]), again.state.value.repositories.map { it.manifestUrl })
+    }
+
+    @Test
+    fun aLaterDefaultListedFirstGoesAboveTheOtherDefaults() = runBlocking {
+        val own = "https://repo.example.com/partial/manifest.json"
+        manager(defaults.drop(1)).apply { awaitRepositories(1) }.addRepository(own)
+
+        val updated = manager(defaults, later = defaults.take(1))
+        assertEquals(defaults + own, updated.awaitRepositories(3).repositories.map { it.manifestUrl })
     }
 
     @Test
