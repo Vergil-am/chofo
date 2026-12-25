@@ -4,6 +4,8 @@ package dev.dogetime.core
 data class CapturedStream(
     val url: String,
     val headers: Map<String, String>,
+    /** The server can seek but doesn't announce it, which mpv 0.42's own downloader takes for "can't". */
+    val hidesSeeking: Boolean = false,
 )
 
 /**

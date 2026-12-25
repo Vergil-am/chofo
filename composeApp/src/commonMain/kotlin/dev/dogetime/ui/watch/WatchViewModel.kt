@@ -315,7 +315,7 @@ class WatchViewModel(
         val episode = target as? WatchTarget.Episode
         return TorrentPick(
             option.magnet, option.fileName, option.fileIndex, episode?.season, episode?.episode,
-            directUrl = option.directUrl, headers = option.headers,
+            directUrl = option.directUrl, headers = option.headers, hidesSeeking = option.hidesSeeking,
             remembered = RememberedStream.of(option, addonId),
         )
     }
@@ -343,10 +343,10 @@ class WatchViewModel(
                 resumeJob = scope.launch {
                     val fresh = freshLink(remembered)
                     val pick = fresh?.let {
-                        TorrentPick(it.magnet, it.fileName, it.fileIndex, episode?.season, episode?.episode, it.directUrl, it.headers, remembered)
+                        TorrentPick(it.magnet, it.fileName, it.fileIndex, episode?.season, episode?.episode, it.directUrl, it.headers, it.hidesSeeking, remembered)
                     } ?: TorrentPick(
                         "", remembered.fileName, remembered.fileIndex, episode?.season, episode?.episode,
-                        remembered.url, remembered.headers, remembered,
+                        remembered.url, remembered.headers, remembered = remembered,
                     )
                     _state.update { it.copy(isResuming = false, step = WatchStep.Torrent(pick)) }
                 }

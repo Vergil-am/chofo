@@ -21,6 +21,8 @@ data class TorrentOption(
     val directUrl: String? = null,
     /** Headers [directUrl] needs (Stremio's `proxyHeaders.request`). */
     val headers: Map<String, String> = emptyMap(),
+    /** See `CapturedStream.hidesSeeking`. */
+    val hidesSeeking: Boolean = false,
 ) {
     /** A torrent, as opposed to a direct link: only these can be downloaded. */
     val isTorrent: Boolean get() = directUrl == null

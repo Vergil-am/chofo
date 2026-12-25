@@ -57,6 +57,8 @@ data class TorrentPick(
     val episode: Int? = null,
     val directUrl: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    /** See [CapturedStream.hidesSeeking]. */
+    val hidesSeeking: Boolean = false,
     /** How to open it again later, saved with the watch progress. */
     val remembered: RememberedStream? = null,
 )
@@ -100,7 +102,7 @@ internal fun MagnetPlayer(
     val direct = pick.directUrl
     if (direct != null) {
         DirectStreamPlayer(
-            stream = CapturedStream(direct, pick.headers),
+            stream = CapturedStream(direct, pick.headers, pick.hidesSeeking),
             remembered = pick.remembered,
             title = title,
             target = target,

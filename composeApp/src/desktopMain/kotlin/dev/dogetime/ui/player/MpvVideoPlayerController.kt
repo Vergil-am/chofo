@@ -85,6 +85,11 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
     /** The stream as captured, played when the quality is automatic. */
     private var masterUrl = ""
 
+    // Which of mpv's downloaders the stream uses, see [checkSeekable]. Event thread only.
+    private var opening = Opening.First
+
+    private enum class Opening { First, WithoutCurl, Done }
+
     init {
         try {
             start(stream, title)
@@ -117,6 +122,11 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
         option("sub-auto", "fuzzy")
         stream.headers["Referer"]?.let { option("referrer", it) }
         stream.headers["User-Agent"]?.let { option("user-agent", it) }
+        if (stream.hidesSeeking) {
+            // Known to need the older downloader (see checkSeekable), so it isn't opened twice.
+            option("curl-enabled", "no")
+            opening = Opening.WithoutCurl
+        }
         check(lib, lib.mpv_initialize(h), "start mpv")
 
         // Header values may contain commas, so each one is appended as a whole list item.
@@ -288,8 +298,8 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
             val event = lib.mpv_wait_event(h, 1.0)
             when (event.getInt(0)) {
                 Mpv.EVENT_SHUTDOWN -> return
-                Mpv.EVENT_FILE_LOADED -> updateTracks(lib, h)
-                Mpv.EVENT_PLAYBACK_RESTART -> {
+                Mpv.EVENT_FILE_LOADED -> if (checkSeekable(lib, h)) updateTracks(lib, h)
+                Mpv.EVENT_PLAYBACK_RESTART -> if (opening == Opening.Done) {
                     updateTracks(lib, h)
                     onUi {
                         started = true
@@ -298,7 +308,13 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
                 }
                 Mpv.EVENT_END_FILE -> {
                     val data = event.getPointer(16) ?: continue
-                    if (data.getInt(0) == Mpv.END_FILE_REASON_ERROR) {
+                    if (data.getInt(0) == Mpv.END_FILE_REASON_ERROR && opening == Opening.WithoutCurl) {
+                        // Better to play it with curl, without seeking, than not at all.
+                        PlayerLog.log("mpv couldn't open it without curl; trying with it, without seeking")
+                        opening = Opening.Done
+                        setProperty("curl-enabled", "yes")
+                        command("loadfile", masterUrl)
+                    } else if (data.getInt(0) == Mpv.END_FILE_REASON_ERROR) {
                         val message = lib.mpv_error_string(data.getInt(4))
                         PlayerLog.log("mpv playback failed: $message")
                         onUi {
@@ -315,6 +331,30 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
         }
     }
 
+    /**
+     * mpv 0.42 downloads with curl, and only seeks if the server announces that it can
+     * (`Accept-Ranges`). Some servers (Anime Slayer's) can but don't say so; mpv's older downloader
+     * finds out by itself, so such a stream is opened again with that one, unless its plugin said so
+     * and it was used from the start ([CapturedStream.hidesSeeking]). Returns false when reopening.
+     * The duration is held back until then: the screen resumes and adds subtitles once it's known.
+     */
+    private fun checkSeekable(lib: MpvLibrary, h: Pointer): Boolean {
+        if (opening == Opening.Done) return true
+        val duration = getPropertyString(lib, h, "duration")?.toDoubleOrNull() ?: 0.0
+        if (opening == Opening.First && duration > 0 && masterUrl.startsWith("http") &&
+            getPropertyString(lib, h, "seekable") == "no" && getPropertyString(lib, h, "curl-enabled") == "yes"
+        ) {
+            PlayerLog.log("mpv can't seek in this stream; reopening it without curl")
+            opening = Opening.WithoutCurl
+            setProperty("curl-enabled", "no")
+            command("loadfile", masterUrl)
+            return false
+        }
+        opening = Opening.Done
+        if (duration > 0) onUi { durationMs = (duration * 1000).toLong() }
+        return true
+    }
+
     /** Reads an `mpv_event_property` value and applies it on the UI thread. */
     private fun onPropertyChange(id: Long, format: Int, data: Pointer?) {
         if (id == PROP_TRACK_LIST) {
@@ -323,6 +363,7 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
             if (lib != null && h != null) updateTracks(lib, h)
             return
         }
+        if (id == PROP_DURATION && opening != Opening.Done) return
         val flag = data != null && format == Mpv.FORMAT_FLAG && data.getInt(0) != 0
         val double = if (data != null && format == Mpv.FORMAT_DOUBLE) data.getDouble(0) else null
         val long = if (data != null && format == Mpv.FORMAT_INT64) data.getLong(0) else null
