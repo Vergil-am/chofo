@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Chofo
+Comment=Browse and watch movies, shows and anime
+Exec=Chofo
+Icon=chofo
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupWMClass=dev-dogetime-MainKt

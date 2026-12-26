@@ -1,0 +1,16 @@
+#!/bin/sh
+# Starts Chofo from the AppImage.
+HERE=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+
+# Libraries that should be the system's own (graphics, sound, and what others share): the bundled
+# copy is only for systems without one.
+system_libs=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null)
+for dir in "$HERE"/usr/fallback/*/; do
+    name=$(basename "$dir")
+    case "$system_libs" in
+        *"$name (libc6,x86-64"*) ;;
+        *) LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}${dir%/}"; export LD_LIBRARY_PATH ;;
+    esac
+done
+
+exec "$HERE/usr/bin/Chofo" "$@"
