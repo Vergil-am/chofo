@@ -24,6 +24,7 @@ import dev.dogetime.data.plugins.DefaultPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.LaterDefaultPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.PluginStreams // nuvio-plugins
 import dev.dogetime.data.plugins.PreferencePluginStorage // nuvio-plugins
+import dev.dogetime.data.plugins.ReportingPluginEngine // nuvio-plugins
 import dev.dogetime.plugins.PluginEnvironment // nuvio-plugins
 import dev.dogetime.plugins.PluginManager // nuvio-plugins
 import dev.dogetime.plugins.createPluginEngine // nuvio-plugins
@@ -65,7 +66,7 @@ class AppContainer {
     val plugins: PluginManager = PluginManager( // nuvio-plugins
         httpClient, // nuvio-plugins
         PreferencePluginStorage(database.preferenceDao()), // nuvio-plugins
-        createPluginEngine(httpClient, PluginEnvironment(Secrets.TMDB_API_KEY) { key, line -> println("[plugin $key] $line") }), // nuvio-plugins
+        createPluginEngine(httpClient, PluginEnvironment(Secrets.TMDB_API_KEY) { key, line -> println("[plugin $key] $line") })?.let(::ReportingPluginEngine), // nuvio-plugins
         appScope, // nuvio-plugins
         DefaultPluginRepositories, // nuvio-plugins
         LaterDefaultPluginRepositories, // nuvio-plugins

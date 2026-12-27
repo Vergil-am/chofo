@@ -29,6 +29,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.dogetime.AppConfig
+import dev.dogetime.core.CrashReports
 import dev.dogetime.AppTheme
 import dev.dogetime.data.PreferencesRepository
 
@@ -94,6 +96,21 @@ internal fun SpeedTestSection(enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(true, false).forEach { option ->
             FilterChip(selected = option == enabled, onClick = { onChange(option) }, label = { Text(if (option) "On" else "Off") })
+        }
+    }
+}
+
+/** Whether anonymous crash and speed reports are sent (see [CrashReports]). */
+@Composable
+internal fun CrashReportsSection() {
+    val enabled by CrashReports.enabled.collectAsState()
+    SectionHeader(
+        "Crash reports",
+        "Sends anonymous reports about crashes, errors and speed, to help fix Chofo. They never include what you watch or search for",
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(true, false).forEach { option ->
+            FilterChip(selected = option == enabled, onClick = { CrashReports.setEnabled(option) }, label = { Text(if (option) "On" else "Off") })
         }
     }
 }

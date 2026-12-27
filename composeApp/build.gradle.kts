@@ -119,6 +119,7 @@ kotlin {
             implementation(libs.libtorrent4j)
             implementation(libs.ktor.server.cio)
             implementation(libs.jsoup)
+            implementation(libs.sentry)
         }
         getByName("androidMain").dependencies {
             implementation(libs.libtorrent4j.android.arm64)
@@ -132,6 +133,9 @@ kotlin {
             implementation(libs.androidx.credentials)
             implementation(libs.androidx.credentials.play.services)
             implementation(libs.googleid)
+            // Not the whole sentry-android, which adds screen recording.
+            implementation(libs.sentry.android.core)
+            implementation(libs.sentry.android.ndk)
         }
         getByName("desktopMain").dependencies {
             implementation(compose.desktop.currentOs)

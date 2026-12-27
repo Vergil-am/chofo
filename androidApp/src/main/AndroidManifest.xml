@@ -13,6 +13,7 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
 
     <application
+        android:name=".ChofoApplication"
         android:label="Chofo"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -20,6 +21,9 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Chofo">
+        <!-- Started by ChofoApplication instead, which checks that reports aren't turned off. -->
+        <meta-data android:name="io.sentry.auto-init" android:value="false" />
+
         <!-- Compose handles rotation itself; recreating the activity would lose the playing video. -->
         <activity
             android:name=".MainActivity"

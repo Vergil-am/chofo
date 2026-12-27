@@ -137,6 +137,9 @@ private fun AppContent() {
         }
 
         val navigator = rememberNavigator()
+        // Only the screen's name, never the title it shows.
+        val screenName = navigator.current::class.simpleName.orEmpty()
+        LaunchedEffect(screenName) { dev.dogetime.core.CrashReports.step(screenName) }
         // Library › Stats. Today counts for the streak while the app is in use: when its window
         // gets focus, and every few minutes after, so a TV left on past midnight counts the new day.
         val stats by remember { container.stats.observe() }.collectAsState(initial = null)

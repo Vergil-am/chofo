@@ -68,6 +68,7 @@ jobs:
           OPEN_SUBTITLES_API_KEY: ${{ secrets.OPEN_SUBTITLES_API_KEY }}
           CHOFO_API_URL: ${{ secrets.CHOFO_API_URL }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          SENTRY_DSN_DESKTOP: ${{ secrets.SENTRY_DSN_DESKTOP }}
         run: |
           if [ -f secrets.properties.example ]; then
             cp secrets.properties.example secrets.properties
@@ -78,6 +79,7 @@ jobs:
           [ -n "$OPEN_SUBTITLES_API_KEY" ] && sed -i.bak "s|OPEN_SUBTITLES_API_KEY=.*|OPEN_SUBTITLES_API_KEY=$OPEN_SUBTITLES_API_KEY|" secrets.properties
           [ -n "$CHOFO_API_URL" ] && sed -i.bak "s|CHOFO_API_URL=.*|CHOFO_API_URL=$CHOFO_API_URL|" secrets.properties
           [ -n "$GOOGLE_WEB_CLIENT_ID" ] && sed -i.bak "s|GOOGLE_WEB_CLIENT_ID=.*|GOOGLE_WEB_CLIENT_ID=$GOOGLE_WEB_CLIENT_ID|" secrets.properties
+          [ -n "$SENTRY_DSN_DESKTOP" ] && sed -i.bak "s|SENTRY_DSN_DESKTOP=.*|SENTRY_DSN_DESKTOP=$SENTRY_DSN_DESKTOP|" secrets.properties
           rm -f secrets.properties.bak
 
       - name: Build Desktop Distribution

@@ -22,6 +22,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import dev.dogetime.core.CrashReports
+import dev.dogetime.core.streamKind
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.ui.watch.isHlsPlaylist
 import `is`.xyz.mpv.MPV
@@ -146,6 +148,7 @@ internal class MpvAndroidPlayerController(
             Log.d(TAG, "MPV initialized successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing MPV", e)
+            CrashReports.recordError(e, "player", streamKind(stream.url))
             error = e.message ?: "mpv failed to start."
             isBuffering = false
         }
@@ -170,6 +173,7 @@ internal class MpvAndroidPlayerController(
             }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to attach surface", e)
+            CrashReports.recordError(e, "player", streamKind(stream.url))
             error = e.message ?: "Failed to attach surface."
         }
     }

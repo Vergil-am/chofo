@@ -88,6 +88,10 @@ fun SettingsScreen(
         PlaybackSection(torrentBufferSeconds, onTorrentBufferChange)
         Spacer(Modifier.height(36.dp))
         SpeedTestSection(speedTestEnabled, onSpeedTestChange)
+        if (dev.dogetime.core.CrashReports.isAvailable) {
+            Spacer(Modifier.height(36.dp))
+            CrashReportsSection()
+        }
         Spacer(Modifier.height(36.dp))
         ThemeSection(currentTheme, onThemeSelect)
         Spacer(Modifier.height(36.dp))

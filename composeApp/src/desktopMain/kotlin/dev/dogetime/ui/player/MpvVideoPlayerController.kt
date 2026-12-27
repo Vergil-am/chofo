@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.asComposeImageBitmap
 import com.sun.jna.Memory
 import com.sun.jna.Pointer
 import com.sun.jna.ptr.PointerByReference
+import dev.dogetime.core.CrashReports
+import dev.dogetime.core.streamKind
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.PlayerLog
 import org.jetbrains.skia.Bitmap
@@ -95,6 +97,7 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
             start(stream, title)
         } catch (e: Exception) {
             PlayerLog.log("mpv failed to start: ${e.message}")
+            CrashReports.recordError(e, "player", streamKind(stream.url))
             error = e.message ?: "mpv failed to start."
             isBuffering = false
         }
@@ -317,6 +320,7 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
                     } else if (data.getInt(0) == Mpv.END_FILE_REASON_ERROR) {
                         val message = lib.mpv_error_string(data.getInt(4))
                         PlayerLog.log("mpv playback failed: $message")
+                        CrashReports.recordError(IllegalStateException("mpv playback failed: $message"), "player", streamKind(masterUrl), oncePerDay = true)
                         onUi {
                             error = "The stream couldn't be played ($message)."
                             isBuffering = false

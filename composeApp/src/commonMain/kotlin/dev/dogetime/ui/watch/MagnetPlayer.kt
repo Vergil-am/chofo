@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.dogetime.core.CrashReports
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.ExternalPlayer
 import dev.dogetime.core.TorrentProgress
@@ -135,6 +136,7 @@ internal fun MagnetPlayer(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            CrashReports.recordError(e, "torrent", oncePerDay = true)
             error = e.message ?: "The magnet link couldn't be opened."
             null
         }
