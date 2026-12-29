@@ -5,11 +5,12 @@ import dev.dogetime.plugins.PluginEngine
 import dev.dogetime.plugins.PluginRequest
 import dev.dogetime.plugins.PluginScraper
 import dev.dogetime.plugins.PluginStream
+import dev.dogetime.plugins.SiteChecks
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 
 /** Reports the plugins that fail, and how long each takes; never what they were asked for. */
-class ReportingPluginEngine(private val engine: PluginEngine) : PluginEngine {
+class ReportingPluginEngine(private val engine: PluginEngine, private val siteChecks: SiteChecks? = null) : PluginEngine {
     override suspend fun getStreams(
         scraper: PluginScraper,
         code: String,
@@ -17,8 +18,12 @@ class ReportingPluginEngine(private val engine: PluginEngine) : PluginEngine {
         onStreams: (List<PluginStream>) -> Unit,
     ): List<PluginStream> {
         val start = TimeSource.Monotonic.markNow()
-        fun duration(succeeded: Boolean) =
+        val timesAsked = siteChecks?.timesAsked
+        fun duration(succeeded: Boolean) {
+            // With a site's check in between, it may be the user's time rather than the plugin's.
+            if (siteChecks?.timesAsked != timesAsked) return
             CrashReports.recordDuration("plugin", scraper.name, start.elapsedNow().inWholeMilliseconds, succeeded)
+        }
         return try {
             engine.getStreams(scraper, code, request, onStreams).also { duration(succeeded = true) }
         } catch (e: CancellationException) {

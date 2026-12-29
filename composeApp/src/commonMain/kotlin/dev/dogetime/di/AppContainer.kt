@@ -27,7 +27,9 @@ import dev.dogetime.data.plugins.PreferencePluginStorage // nuvio-plugins
 import dev.dogetime.data.plugins.ReportingPluginEngine // nuvio-plugins
 import dev.dogetime.plugins.PluginEnvironment // nuvio-plugins
 import dev.dogetime.plugins.PluginManager // nuvio-plugins
+import dev.dogetime.plugins.SiteChecks // nuvio-plugins
 import dev.dogetime.plugins.createPluginEngine // nuvio-plugins
+import dev.dogetime.ui.sitecheck.SiteCheckPrompt // nuvio-plugins
 import dev.dogetime.data.UpdateChecker
 import dev.dogetime.data.StatsRepository
 import dev.dogetime.data.WatchHistoryRepository
@@ -63,10 +65,12 @@ class AppContainer {
     val repository: MediaRepository = MediaRepository(TmdbApi(httpClient), kitsuApi)
     val torrentio: TorrentioApi = TorrentioApi(httpClient)
     val streamAddons: StreamAddonRepository = StreamAddonRepository(database.preferenceDao(), httpClient)
+    val siteCheckPrompt = SiteCheckPrompt() // nuvio-plugins
+    private val siteChecks = SiteChecks(PreferencePluginStorage(database.preferenceDao()), prompter = siteCheckPrompt) // nuvio-plugins
     val plugins: PluginManager = PluginManager( // nuvio-plugins
         httpClient, // nuvio-plugins
         PreferencePluginStorage(database.preferenceDao()), // nuvio-plugins
-        createPluginEngine(httpClient, PluginEnvironment(Secrets.TMDB_API_KEY) { key, line -> println("[plugin $key] $line") })?.let(::ReportingPluginEngine), // nuvio-plugins
+        createPluginEngine(httpClient, PluginEnvironment(Secrets.TMDB_API_KEY, { key, line -> println("[plugin $key] $line") }, siteChecks))?.let { ReportingPluginEngine(it, siteChecks) }, // nuvio-plugins
         appScope, // nuvio-plugins
         DefaultPluginRepositories, // nuvio-plugins
         LaterDefaultPluginRepositories, // nuvio-plugins

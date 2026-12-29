@@ -13,16 +13,14 @@ import dev.dogetime.plugins.PluginStream
 import dev.dogetime.plugins.PluginSubtitle
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -39,7 +37,8 @@ import java.util.concurrent.Executors
 /**
  * Runs each plugin call in a fresh QuickJS runtime: nothing is shared between plugins or between
  * calls. Calls are limited to [MAX_CONCURRENT] at once and [TIMEOUT_MS] each. The time limit starts
- * when a call gets its turn, so waiting behind other plugins never counts against it.
+ * when a call gets its turn, so waiting behind other plugins never counts against it, and neither
+ * does the time the user takes to pass a site's check (see [PausableClock]).
  */
 internal class QuickJsPluginEngine(
     http: HttpClient,
@@ -57,10 +56,14 @@ internal class QuickJsPluginEngine(
     ): List<PluginStream> =
         semaphore.withPermit {
             withContext(dispatcher) {
-                try {
-                    withTimeout(timeoutMs) { run(scraper, code, request, onStreams) }
-                } catch (e: TimeoutCancellationException) {
-                    throw PluginException("${scraper.name} took too long to answer.", e)
+                val clock = PausableClock()
+                coroutineScope {
+                    // Elsewhere, so plugins that keep every thread here busy can still be stopped.
+                    val limit = launch(Dispatchers.Default) {
+                        clock.sleep(timeoutMs)
+                        throw PluginException("${scraper.name} took too long to answer.")
+                    }
+                    run(scraper, code, request, clock, onStreams).also { limit.cancel() }
                 }
             }
         }
@@ -69,18 +72,19 @@ internal class QuickJsPluginEngine(
         scraper: PluginScraper,
         code: String,
         request: PluginRequest,
+        clock: PausableClock,
         onStreams: (List<PluginStream>) -> Unit,
     ): List<PluginStream> {
-        val fetch = FetchBridge(fetchClient)
+        val fetch = FetchBridge(fetchClient, environment.siteChecks, clock)
         val dom = DomBridge()
         val result = CompletableDeferred<String>()
         val raw = try {
             val js = createRuntime()
             try {
                 with(js) {
-                    evaluationTimeoutMillis = timeoutMs
+                    // No limit of its own: it can't be paused. The run's limit cancels, which stops busy code too.
                     memoryLimit = MEMORY_LIMIT_BYTES
-                    bind(scraper, fetch, dom, result, onStreams)
+                    bind(scraper, fetch, dom, result, clock, onStreams)
                     evaluate<Any?>(Polyfill.source, "polyfill.js", false)
                     evaluate<Any?>(globals(scraper), "globals.js", false)
                     evaluate<Any?>(wrapModule(if (scraper.isHayase) esModuleToCommonJs(code) else code), "${scraper.id}.js", false)
@@ -99,7 +103,18 @@ internal class QuickJsPluginEngine(
         } catch (e: QuickJsException) {
             throw PluginException("${scraper.name} failed: ${e.message}", e)
         }
-        return parseStreams(raw)
+        return streamsFrom(raw)
+    }
+
+    /** A stream on a site with a check needs the same cookies to play. */
+    private fun streamsFrom(raw: String): List<PluginStream> {
+        val checks = environment.siteChecks ?: return parseStreams(raw)
+        return parseStreams(raw).map { stream ->
+            stream.copy(
+                headers = checks.headersFor(stream.url, stream.headers),
+                subtitles = stream.subtitles.map { it.copy(headers = checks.headersFor(it.url, it.headers)) },
+            )
+        }
     }
 
     /**
@@ -119,13 +134,14 @@ internal class QuickJsPluginEngine(
         fetch: FetchBridge,
         dom: DomBridge,
         result: CompletableDeferred<String>,
+        clock: PausableClock,
         onStreams: (List<PluginStream>) -> Unit,
     ) {
         func("__host_log") { args -> environment.log(scraper.key, "[${args.str(0)}] ${args.str(1)}"); null }
-        func("__host_stream") { args -> parseStreams(args.str(0)).takeIf { it.isNotEmpty() }?.let(onStreams); null }
+        func("__host_stream") { args -> streamsFrom(args.str(0)).takeIf { it.isNotEmpty() }?.let(onStreams); null }
         func("__host_done") { args -> result.complete(args.str(0)); null }
         func("__host_fail") { args -> result.completeExceptionally(PluginException("${scraper.name} failed: ${args.str(0)}")); null }
-        asyncFunc("__host_sleep") { args -> delay(args.long(0).coerceIn(0, timeoutMs)); null }
+        asyncFunc("__host_sleep") { args -> clock.sleep(args.long(0).coerceIn(0, timeoutMs)); null }
 
         asyncFunc("__host_fetch") { args ->
             fetch.fetch(args.str(0), args.str(1), args.str(2), args.str(3), args.str(4), args.str(5))

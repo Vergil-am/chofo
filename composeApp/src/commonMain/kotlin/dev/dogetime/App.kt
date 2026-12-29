@@ -42,6 +42,7 @@ import dev.dogetime.ui.components.TvBringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,7 @@ import dev.dogetime.ui.search.SearchScreen
 import dev.dogetime.ui.search.SearchViewModel
 import dev.dogetime.ui.settings.SettingsScreen
 import dev.dogetime.ui.settings.SettingsViewModel
+import dev.dogetime.ui.sitecheck.SiteCheckScreen // nuvio-plugins
 import dev.dogetime.ui.watch.WatchScreen
 import dev.dogetime.ui.components.StartupSplash
 import dev.dogetime.ui.components.LocalKeyNavigation
@@ -515,6 +517,9 @@ private fun AppContent() {
                             onDismiss = { showSignIn = false },
                         )
                     }
+
+                    val siteCheck by container.siteCheckPrompt.current.collectAsState() // nuvio-plugins
+                    siteCheck?.let { key(it) { SiteCheckScreen(it) } } // nuvio-plugins
                 }
             }
         }

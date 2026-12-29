@@ -22,6 +22,8 @@ data class PluginEnvironment(
     val tmdbApiKey: String = "",
     /** Called with each line a plugin logs. */
     val log: (scraperKey: String, line: String) -> Unit = { _, _ -> },
+    /** Gets the user past the checks sites put up; without it, plugins get the check's page as the answer. */
+    val siteChecks: SiteChecks? = null,
 )
 
 /** The engine for this platform, or null where plugins can't run (iOS for now). */

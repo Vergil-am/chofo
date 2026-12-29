@@ -1,5 +1,8 @@
 package dev.dogetime.plugins.engine
 
+import dev.dogetime.plugins.SiteChecks
+import dev.dogetime.plugins.SiteClearance
+import dev.dogetime.plugins.with
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -11,6 +14,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.Url
 import io.ktor.http.charset
 import io.ktor.http.contentType
+import io.ktor.http.hostWithPort
 import io.ktor.http.takeFrom
 import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.content.TextContent
@@ -33,7 +37,11 @@ import java.util.Base64
  * so every hop can be checked: plugins may not reach this device, the local network, or anything
  * that isn't http(s).
  */
-internal class FetchBridge(private val client: HttpClient) {
+internal class FetchBridge(
+    private val client: HttpClient,
+    private val siteChecks: SiteChecks? = null,
+    private val clock: PausableClock = PausableClock(),
+) {
 
     /** Bodies kept for `arrayBuffer()`, which asks for them by id. Lives as long as one plugin run. */
     private val bodies = mutableListOf<ByteArray>()
@@ -69,28 +77,7 @@ internal class FetchBridge(private val client: HttpClient) {
         var redirected = false
         repeat(MAX_REDIRECTS + 1) {
             checkAllowed(url)
-            val response = client.request {
-                this.url.takeFrom(url)
-                this.method = HttpMethod.parse(method)
-                var hasUserAgent = false
-                headers.forEach { (name, value) ->
-                    if (name.equals(HttpHeaders.ContentLength, ignoreCase = true) || name.equals(HttpHeaders.Host, ignoreCase = true)) return@forEach
-                    if (name.equals(HttpHeaders.ContentType, ignoreCase = true) && sendBody) return@forEach
-                    if (name.equals(HttpHeaders.UserAgent, ignoreCase = true)) hasUserAgent = true
-                    header(name, value)
-                }
-                if (!hasUserAgent) header(HttpHeaders.UserAgent, DEFAULT_USER_AGENT)
-                if (sendBody) {
-                    val type = headers.entries.firstOrNull { it.key.equals(HttpHeaders.ContentType, ignoreCase = true) }?.value
-                        ?.let { runCatching { ContentType.parse(it) }.getOrNull() }
-                    setBody(
-                        when (bodyKind) {
-                            "base64" -> ByteArrayContent(Base64.getDecoder().decode(body), type ?: ContentType.Application.OctetStream)
-                            else -> TextContent(body, type ?: ContentType.Text.Plain.withParameter("charset", "UTF-8"))
-                        },
-                    )
-                }
-            }
+            val response = sendPastCheck(url, method, headers, bodyKind.takeIf { sendBody }, body)
             val location = response.headers[HttpHeaders.Location]
             if (follow && response.status.value in 300..399 && location != null) {
                 url = Url(url).let { base -> io.ktor.http.URLBuilder(base).takeFrom(location).buildString() }
@@ -104,6 +91,70 @@ internal class FetchBridge(private val client: HttpClient) {
             return toJson(response, url, redirected)
         }
         throw IllegalStateException("too many redirects")
+    }
+
+    /** Sends the request, and once more if the site answered with a check that the user then passed. */
+    private suspend fun sendPastCheck(url: String, method: String, headers: Map<String, String>, bodyKind: String?, body: String): HttpResponse {
+        val known = siteChecks?.clearanceFor(url)
+        val response = send(url, method, headers, known, bodyKind, body)
+        if (siteChecks == null || !response.isCloudflareCheck()) return response
+        val page = if (method == "GET") url else pageBehind(url, headers)
+        val clearance = clock.paused { siteChecks.pass(page, refused = known) } ?: return response
+        val second = send(url, method, headers, clearance, bodyKind, body)
+        if (second.isCloudflareCheck()) siteChecks.didNotHelp(url, clearance)
+        return second
+    }
+
+    /** A page a browser can open to meet the same check as a POST to [url]: the one it's sent from, else the home page. */
+    private fun pageBehind(url: String, headers: Map<String, String>): String {
+        val target = Url(url)
+        val referer = headers.entries.firstOrNull { it.key.equals(HttpHeaders.Referrer, ignoreCase = true) }?.value
+        return referer?.takeIf { runCatching { Url(it) }.getOrNull()?.let { r -> r.host == target.host && r.protocol == target.protocol } == true }
+            ?: "${target.protocol.name}://${target.hostWithPort}/"
+    }
+
+    private suspend fun send(
+        url: String,
+        method: String,
+        pluginHeaders: Map<String, String>,
+        clearance: SiteClearance?,
+        bodyKind: String?,
+        body: String,
+    ): HttpResponse {
+        val headers = clearance?.let { pluginHeaders.with(it) } ?: pluginHeaders
+        return client.request {
+            this.url.takeFrom(url)
+            this.method = HttpMethod.parse(method)
+            var hasUserAgent = false
+            headers.forEach { (name, value) ->
+                if (name.equals(HttpHeaders.ContentLength, ignoreCase = true) || name.equals(HttpHeaders.Host, ignoreCase = true)) return@forEach
+                if (name.equals(HttpHeaders.ContentType, ignoreCase = true) && bodyKind != null) return@forEach
+                if (name.equals(HttpHeaders.UserAgent, ignoreCase = true)) hasUserAgent = true
+                header(name, value)
+            }
+            if (!hasUserAgent) header(HttpHeaders.UserAgent, DEFAULT_USER_AGENT)
+            if (bodyKind != null) {
+                val type = headers.entries.firstOrNull { it.key.equals(HttpHeaders.ContentType, ignoreCase = true) }?.value
+                    ?.let { runCatching { ContentType.parse(it) }.getOrNull() }
+                setBody(
+                    when (bodyKind) {
+                        "base64" -> ByteArrayContent(Base64.getDecoder().decode(body), type ?: ContentType.Application.OctetStream)
+                        else -> TextContent(body, type ?: ContentType.Text.Plain.withParameter("charset", "UTF-8"))
+                    },
+                )
+            }
+        }
+    }
+
+    /**
+     * Whether this is Cloudflare's check rather than the site's answer. Its "you have been blocked"
+     * pages don't count: there's nothing to pass on those.
+     */
+    private suspend fun HttpResponse.isCloudflareCheck(): Boolean {
+        if (headers["cf-mitigated"].equals("challenge", ignoreCase = true)) return true
+        if (status.value != 403 && status.value != 503) return false
+        if (headers[HttpHeaders.Server]?.startsWith("cloudflare", ignoreCase = true) != true) return false
+        return "_cf_chl_opt" in String(bodyAsBytes(), Charsets.UTF_8)
     }
 
     private suspend fun toJson(response: HttpResponse, url: String, redirected: Boolean): String {
