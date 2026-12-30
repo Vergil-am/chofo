@@ -57,6 +57,7 @@ import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.ExternalPlayer
 import dev.dogetime.core.Torrents
 import dev.dogetime.core.WebEngineGate
+import dev.dogetime.core.streamingSpaceBytes
 import dev.dogetime.data.addons.StreamAddon
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.RememberedStream
@@ -88,6 +89,8 @@ fun WatchScreen(
     modifier: Modifier = Modifier,
     backdropUrl: String? = null,
     mediaItem: MediaItem? = null,
+    /** The list is for picking a stream to download, not to play. */
+    toDownload: Boolean = false,
     /** How many seconds of a torrent's video to download before playback starts; 0 starts straight away. */
     torrentBufferSeconds: Int = 0,
     /** Plays another episode of the show, picked in the player's panel, with its title. */
@@ -107,6 +110,7 @@ fun WatchScreen(
             onRetry = viewModel::loadTorrents,
             onPick = viewModel::switchSource,
             onUnlockSite = viewModel::unlockSite,
+            onFindSize = viewModel::findSize,
             onClose = close,
         )
     }
@@ -163,6 +167,9 @@ fun WatchScreen(
             WatchStep.Torrents -> Box(modifier = Modifier.fillMaxSize()) {
                 TorrentPicker(
                     title = title,
+                    toDownload = toDownload,
+                    withSize = state::withSize,
+                    onFindSize = viewModel::findSize,
                     backdropUrl = backdropUrl,
                     addons = state.addons,
                     provider = state.provider,
@@ -173,11 +180,11 @@ fun WatchScreen(
                     onSelectProvider = viewModel::selectProvider,
                     onRetry = viewModel::loadTorrents,
                     onBack = onBack,
-                    onPick = viewModel::playTorrent,
-                    remembered = state.remembered,
+                    onPick = if (toDownload) viewModel::chooseDownload else viewModel::playTorrent,
+                    freeSpace = viewModel::downloadSpaceBytes.takeIf { toDownload } ?: ::streamingSpaceBytes,
+                    remembered = state.remembered.takeIf { !toDownload },
                     isResuming = state.isResuming,
                     onResume = viewModel::resumeRemembered,
-                    onChooseDownload = if (viewModel.canDownload) viewModel::chooseDownload else null,
                     onDismissDownload = viewModel::dismissDownload,
                     onDownload = viewModel::download,
                     language = state.language,

@@ -38,6 +38,17 @@ class DownloadItemForTest {
     }
 
     @Test
+    fun aDirectLinkKeepsItsIdWhenItsUrlChanges() {
+        val link = option.copy(magnet = "", fileIndex = null, fileName = null, directUrl = "https://a.b/1?token=x", headers = mapOf("Referer" to "https://a.b/"))
+        fun item(option: TorrentOption, id: Int = 7) = downloadItemFor(WatchTarget.Movie(id), "Movie", null, null, option, now = 0)
+        val first = item(link)
+        assertEquals("https://a.b/1?token=x", first.directUrl)
+        assertEquals(link.headers, first.headers)
+        assertEquals(first.id, item(link.copy(directUrl = "https://a.b/1?token=y")).id)
+        assertEquals(4, setOf(first.id, item(link, id = 8).id, item(link.copy(release = "Other")).id, item(link.copy(quality = "720p")).id).size)
+    }
+
+    @Test
     fun animeKeepsItsOwnType() {
         val anime = MediaItem(9, MediaType.Anime, "Show", "", null, null, 0.0, null)
         val target = WatchTarget.Episode(showId = 9, season = 1, episode = 5)

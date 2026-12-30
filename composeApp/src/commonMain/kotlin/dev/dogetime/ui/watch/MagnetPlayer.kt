@@ -34,6 +34,7 @@ import dev.dogetime.core.TorrentStream
 import dev.dogetime.core.Torrents
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.RememberedStream
+import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.extractInfoHash
 import dev.dogetime.domain.WatchTarget
@@ -71,6 +72,8 @@ data class TorrentPick(
     val hidesSeeking: Boolean = false,
     /** How to open it again later, saved with the watch progress. */
     val remembered: RememberedStream? = null,
+    /** The subtitle files that come with it. */
+    val subtitles: List<Subtitle> = emptyList(),
 )
 
 /** Whether [option] is the stream this pick plays: the same file of the same torrent, or the same link. */
@@ -119,6 +122,7 @@ internal fun MagnetPlayer(
         DirectStreamPlayer(
             stream = CapturedStream(direct, pick.headers, pick.hidesSeeking),
             remembered = pick.remembered,
+            subtitles = pick.subtitles,
             title = title,
             target = target,
             mediaItem = mediaItem,
@@ -218,7 +222,7 @@ internal fun MagnetPlayer(
         }
         Box(modifier.fillMaxSize()) {
             VideoPlayerScreen(
-                source = PlaybackSource.Stream(opened.stream, title, target, mediaItem, pick.remembered),
+                source = PlaybackSource.Stream(opened.stream, title, target, mediaItem, pick.remembered, pick.subtitles),
                 createViewModel = createPlayerViewModel,
                 onBack = onBack,
                 onOpenExternal = ExternalPlayer.name?.let {
@@ -268,6 +272,7 @@ internal fun MagnetPlayer(
 private fun DirectStreamPlayer(
     stream: CapturedStream,
     remembered: RememberedStream?,
+    subtitles: List<Subtitle>,
     title: String,
     target: WatchTarget?,
     mediaItem: MediaItem?,
@@ -286,7 +291,7 @@ private fun DirectStreamPlayer(
     }
     Box(modifier.fillMaxSize()) {
         VideoPlayerScreen(
-            source = PlaybackSource.Stream(stream, title, target, mediaItem, remembered),
+            source = PlaybackSource.Stream(stream, title, target, mediaItem, remembered, subtitles),
             createViewModel = createPlayerViewModel,
             onBack = onBack,
             onOpenExternal = ExternalPlayer.name?.let {

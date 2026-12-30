@@ -8,8 +8,10 @@ import dev.dogetime.core.TorrentDownloadManager
 import dev.dogetime.core.Torrents
 import dev.dogetime.core.UiState
 import dev.dogetime.core.ViewModel
+import dev.dogetime.core.parseSizeBytes
 import dev.dogetime.core.runForUiState
 import dev.dogetime.core.streamingSpaceBytes
+import dev.dogetime.data.LinkSize
 import dev.dogetime.data.MediaRepository
 import dev.dogetime.data.OpenSubtitlesApi
 import dev.dogetime.data.StremioSubtitlesApi
@@ -25,6 +27,7 @@ import dev.dogetime.domain.ConnectionSpeed
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.MediaDetails
 import dev.dogetime.ui.details.EpisodesState
+import dev.dogetime.ui.player.inLanguage
 import dev.dogetime.plugins.BlockedSite // nuvio-plugins
 import dev.dogetime.ui.sitecheck.SiteAccess // nuvio-plugins
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +65,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -80,11 +85,13 @@ sealed interface WatchStep {
     data class Torrent(val pick: TorrentPick) : WatchStep
 }
 
-/** The torrent you tapped download on, and the subtitles you can save with it. */
+/** The stream you tapped download on, and the subtitles you can save with it. */
 data class DownloadChoice(
     val option: TorrentOption,
     val subtitles: List<Subtitle> = emptyList(),
     val isLoadingSubtitles: Boolean = true,
+    /** The stream's own subtitle in the user's language, picked at first. */
+    val suggested: Subtitle? = null,
 )
 
 data class WatchUiState(
@@ -122,7 +129,19 @@ data class WatchUiState(
     val canTryAnother: Boolean = false,
     /** Sites whose streams are missing until the user passes their check. */
     val blockedSites: List<BlockedSite> = emptyList(), // nuvio-plugins
+    /** Sizes direct links' servers gave ("1.45 GB"), by [linkSizeKey]. */
+    val linkSizes: Map<String, String> = emptyMap(),
 )
+
+/** One link can be listed once per quality, each with its own size. */
+private fun TorrentOption.linkSizeKey(): String = "$quality $directUrl"
+
+/** A direct link that came without a size. */
+private val TorrentOption.lacksSize: Boolean get() = !isTorrent && size?.let(::parseSizeBytes) == null
+
+/** [option] with the size its server gave, if it came without one. */
+internal fun WatchUiState.withSize(option: TorrentOption): TorrentOption =
+    if (option.lacksSize) linkSizes[option.linkSizeKey()]?.let { option.copy(size = it) } ?: option else option
 
 /** How well [option] should play here (see [rateStream]). */
 internal fun WatchUiState.rate(option: TorrentOption, target: WatchTarget): StreamRating? =
@@ -180,13 +199,35 @@ class WatchViewModel(
     private val siteAccess: SiteAccess? = null, // nuvio-plugins
     /** See [WatchUiState.language]. */
     private val language: Flow<SubtitleLanguage?> = flowOf(null),
+    /** Asks a direct link's server how big its video is. */
+    private val findLinkSize: suspend (TorrentOption) -> LinkSize? = { null },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(WatchUiState(isCheckingRemembered = true))
     val state: StateFlow<WatchUiState> = _state.asStateFlow()
 
-    /** Whether torrents can be downloaded on this platform. */
+    /** Whether streams can be downloaded on this platform. */
     val canDownload: Boolean get() = downloadManager.isSupported
+
+    /** Free space, in bytes, where downloads are saved, or null if unknown. */
+    fun downloadSpaceBytes(): Long? = downloadManager.freeSpaceBytes()
+
+    private val sizeLookups = Semaphore(SIZE_LOOKUPS_AT_ONCE)
+
+    /** Links whose server was asked for the size, whether it said or not. */
+    private val sizesAsked = mutableSetOf<String>()
+
+    /** Looks up [option]'s size, for as long as its row is on screen: the list may be hundreds of links long. */
+    suspend fun findSize(option: TorrentOption) {
+        if (!option.lacksSize) return
+        val key = option.linkSizeKey()
+        sizeLookups.withPermit {
+            if (key in sizesAsked) return
+            val size = findLinkSize(option)
+            sizesAsked += key
+            if (size != null) _state.update { it.copy(linkSizes = it.linkSizes + (key to size.label)) }
+        }
+    }
 
     private var torrentsJob: Job? = null
 
@@ -535,6 +576,7 @@ class WatchViewModel(
             option.magnet, option.fileName, option.fileIndex, episode?.season, episode?.episode,
             directUrl = option.directUrl, headers = option.headers, hidesSeeking = option.hidesSeeking,
             remembered = RememberedStream.of(option, addonId),
+            subtitles = option.subtitles,
         )
     }
 
@@ -561,7 +603,7 @@ class WatchViewModel(
                 resumeJob = scope.launch {
                     val fresh = freshLink(remembered)
                     val pick = fresh?.let {
-                        TorrentPick(it.magnet, it.fileName, it.fileIndex, episode?.season, episode?.episode, it.directUrl, it.headers, it.hidesSeeking, remembered)
+                        TorrentPick(it.magnet, it.fileName, it.fileIndex, episode?.season, episode?.episode, it.directUrl, it.headers, it.hidesSeeking, remembered, it.subtitles)
                     } ?: TorrentPick(
                         "", remembered.fileName, remembered.fileIndex, episode?.season, episode?.episode,
                         remembered.url, remembered.headers, remembered = remembered,
@@ -735,12 +777,21 @@ class WatchViewModel(
 
     /** Opens the download dialog for [option] and looks for subtitles to save with it. */
     fun chooseDownload(option: TorrentOption) {
-        _state.update { it.copy(downloadChoice = DownloadChoice(option)) }
+        // The stream's own come first, without waiting for the search.
+        _state.update {
+            it.copy(
+                downloadChoice = DownloadChoice(
+                    option, option.subtitles,
+                    isLoadingSubtitles = option.subtitles.isEmpty(),
+                    suggested = it.language?.let(option.subtitles::inLanguage),
+                ),
+            )
+        }
         subtitlesJob?.cancel()
         subtitlesJob = scope.launch {
             val subtitles = findSubtitles()
             _state.update { state ->
-                state.copy(downloadChoice = state.downloadChoice?.copy(subtitles = subtitles, isLoadingSubtitles = false))
+                state.copy(downloadChoice = state.downloadChoice?.copy(subtitles = option.subtitles + subtitles, isLoadingSubtitles = false))
             }
         }
     }
@@ -795,6 +846,9 @@ class WatchViewModel(
     private companion object {
         const val NOTICE_DURATION_MS = 4_000L
 
+        /** Few enough not to be taken for a bot, or to get in the way of a playing video. */
+        const val SIZE_LOOKUPS_AT_ONCE = 3
+
         /** Streams autoplay tries before it leaves the choice to the user. */
         const val MAX_ATTEMPTS = 4
 
@@ -812,7 +866,8 @@ class WatchViewModel(
 
 /**
  * The [DownloadItem] for downloading [option] of [target]. Its id is the torrent's info hash,
- * plus the episode and file for episodes, since one season pack can hold many of them.
+ * plus the episode and file for episodes, since one season pack can hold many of them. Links change each
+ * time they're listed, so a direct one goes by its title and name: picking it again carries on with it.
  */
 internal fun downloadItemFor(
     target: WatchTarget,
@@ -822,8 +877,12 @@ internal fun downloadItemFor(
     option: TorrentOption,
     now: Long = Clock.System.now().toEpochMilliseconds(),
 ): DownloadItem {
-    val hash = extractInfoHash(option.magnet)
     val episode = target as? WatchTarget.Episode
+    val hash = if (option.isTorrent) extractInfoHash(option.magnet) else {
+        val media = if (episode != null) "${episode.showId}s${episode.season}e${episode.episode}" else "${(target as WatchTarget.Movie).id}"
+        val stream = listOf(mediaItem?.type, option.addonName, option.site, option.release, option.quality).joinToString("|")
+        "link_${media}_${stream.hashCode().toUInt().toString(16)}"
+    }
     val id = if (episode != null) {
         "${hash}_s${episode.season}e${episode.episode}_${option.fileIndex ?: option.fileName?.hashCode() ?: 0}"
     } else {
@@ -853,5 +912,7 @@ internal fun downloadItemFor(
         fileIndex = option.fileIndex,
         quality = option.quality,
         createdAt = now,
+        directUrl = option.directUrl,
+        headers = option.headers,
     )
 }

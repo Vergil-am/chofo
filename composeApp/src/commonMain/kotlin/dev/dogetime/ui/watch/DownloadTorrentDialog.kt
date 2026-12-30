@@ -54,7 +54,7 @@ fun DownloadTorrentDialog(
     val option = choice.option
     val availableSubtitles = choice.subtitles
     val isLoadingSubtitles = choice.isLoadingSubtitles
-    var selectedSubtitle by remember(option) { mutableStateOf<Subtitle?>(null) }
+    var selectedSubtitle by remember(option) { mutableStateOf(choice.suggested) }
 
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -86,7 +86,7 @@ fun DownloadTorrentDialog(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Download Torrent",
+                        text = "Download",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -126,6 +126,7 @@ fun DownloadTorrentDialog(
                     )
                     Text(
                         text = listOfNotNull(
+                            if (option.isTorrent) null else "Direct link",
                             option.seeders?.let { "$it seeders" },
                             option.size,
                             option.site,
@@ -193,13 +194,13 @@ fun DownloadTorrentDialog(
                                 )
                                 Column {
                                     Text(
-                                        text = "None / In-torrent embedded only",
+                                        text = "None",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "Will only keep subtitles packaged inside the torrent",
+                                        text = "Only the subtitles that come with the video, if any",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

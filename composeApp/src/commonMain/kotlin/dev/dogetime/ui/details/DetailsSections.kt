@@ -88,6 +88,7 @@ internal fun LazyListScope.detailsSection(
     onToggleFavorite: () -> Unit,
     watchlist: WatchlistControl?,
     onChooseSource: (target: WatchTarget, title: String) -> Unit = { _, _ -> },
+    onDownload: ((target: WatchTarget, title: String) -> Unit)? = null,
     playButton: PlayButton? = null,
     drawBackdrop: Boolean = true,
     onHeroHeightChanged: (Int) -> Unit = {},
@@ -165,8 +166,7 @@ internal fun LazyListScope.detailsSection(
                     }
                 }
 
-                // Action buttons, on one line: Play, then the favorite and watchlist icons. On phones
-                // Play takes the room the icons leave.
+                // Action buttons: Play, Download, then the icons. On phones Play has a line of its own.
                 BoxWithConstraints(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
                     val narrow = maxWidth < 560.dp
                     // TV: the page opens with the remote on the main button.
@@ -250,9 +250,21 @@ internal fun LazyListScope.detailsSection(
                     )
                     watchlist?.let { WatchlistButton(it) }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        primaryButton(if (narrow) Modifier.weight(1f) else Modifier)
-                        otherButtons()
+                    val download = onDownload?.let { open -> playTarget?.let { (target, title) -> { open(target, title) } } }
+                    if (narrow && download != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            primaryButton(Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                DownloadButton(download, Modifier.weight(1f))
+                                otherButtons()
+                            }
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            primaryButton(if (narrow) Modifier.weight(1f) else Modifier)
+                            download?.let { DownloadButton(it) }
+                            otherButtons()
+                        }
                     }
                 }
 
@@ -282,6 +294,24 @@ internal fun LazyListScope.detailsSection(
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
+    }
+}
+
+/** Opens the list of sources to download from. */
+@Composable
+private fun DownloadButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    Button(
+        onClick = onClick,
+        shape = shape,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f), contentColor = Mocha.Text),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+        modifier = modifier.focusRing(shape),
+    ) {
+        Icon(PlayerIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text("Download", fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

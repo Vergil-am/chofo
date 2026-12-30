@@ -72,12 +72,13 @@ internal fun SourcesPanel(
     onRetry: () -> Unit,
     onPick: (TorrentOption) -> Unit,
     onUnlockSite: (BlockedSite) -> Unit,
+    onFindSize: suspend (TorrentOption) -> Unit,
     onClose: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onLoad() }
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Sources", onClose)
-        SourcesTab(state, target, onSelectProvider, onRetry, onUnlockSite, onPick = { onPick(it); onClose() })
+        SourcesTab(state, target, onSelectProvider, onRetry, onUnlockSite, onFindSize, onPick = { onPick(it); onClose() })
     }
 }
 
@@ -138,6 +139,7 @@ private fun SourcesTab(
     onSelectProvider: (dev.dogetime.data.addons.StreamAddon) -> Unit,
     onRetry: () -> Unit,
     onUnlockSite: (BlockedSite) -> Unit,
+    onFindSize: suspend (TorrentOption) -> Unit,
     onPick: (TorrentOption) -> Unit,
 ) {
     val playing = (state.step as? WatchStep.Torrent)?.pick
@@ -180,8 +182,9 @@ private fun SourcesTab(
                     }
                     val mixed = torrents.data.isFromSeveralSources()
                     streamItems(shown, loadingMore = state.torrentsLoadingMore) { option ->
+                        LaunchedEffect(option) { onFindSize(option) }
                         TorrentRow(
-                            option = option,
+                            option = state.withSize(option),
                             showSource = mixed,
                             onClick = { onPick(option) },
                             isPlaying = playing?.isSameStream(option) == true,

@@ -22,6 +22,7 @@ import dev.dogetime.domain.RememberedStream
 import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.SubtitleGroup
 import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.SubtitleProvider
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.isFinished
 import kotlinx.coroutines.CancellationException
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.jvm.JvmName
 
 /** What the player was opened with. */
 sealed interface PlaybackSource {
@@ -47,6 +49,8 @@ sealed interface PlaybackSource {
         val mediaItem: MediaItem? = null,
         /** How to open this stream again, saved with the progress. Null when it can't be. */
         val remembered: RememberedStream? = null,
+        /** The subtitle files that come with it. */
+        val subtitles: List<Subtitle> = emptyList(),
     ) : PlaybackSource
 
     /** A finished download. Its files are looked up on disk before playback starts. */
@@ -80,6 +84,8 @@ data class PlayerUiState(
      * player rebuilt by "Try again" loads it again.
      */
     val subtitleFile: SubtitleFile? = null,
+    /** The stream's own. */
+    val streamSubtitles: List<Subtitle> = emptyList(),
     val stremio: SubtitleSearch = SubtitleSearch(),
     val subdl: SubtitleSearch = SubtitleSearch(),
     val openSubtitles: SubtitleSearch = SubtitleSearch(),
@@ -93,7 +99,7 @@ data class PlayerUiState(
 ) {
     /** Every provider's results, one group per language. */
     val subtitleGroups: List<SubtitleGroup> =
-        mergeSubtitleGroups(stremio.groups + subdl.groups + openSubtitles.groups + ytsSubs.groups)
+        mergeSubtitleGroups(streamSubtitles.map { SubtitleGroup(it.language, listOf(it)) } + stremio.groups + subdl.groups + openSubtitles.groups + ytsSubs.groups)
 
     val isLoadingAnySubtitles: Boolean
         get() = stremio.isLoading || subdl.isLoading || openSubtitles.isLoading || ytsSubs.isLoading
@@ -142,8 +148,9 @@ class PlayerViewModel(
 
     suspend fun preferredSubtitleLanguage(): SubtitleLanguage? = subtitleLanguage.first()
 
-    /** The first subtitle in [language] from the search that runs as the video opens, once that's done. */
+    /** The stream's own subtitle in [language], else the first from the search that runs as the video opens, once that's done. */
     suspend fun findSubtitle(language: SubtitleLanguage): Subtitle? {
+        _state.value.streamSubtitles.inLanguage(language)?.let { return it }
         if (searchTarget == null) return null // a download, or nothing to search by
         val groups = _state.first { it.stremio.hasSearched }.stremio.groups.filter { language.matchesName(it.language) }
         // "Portuguese" before "Portuguese (BR)".
@@ -161,10 +168,10 @@ class PlayerViewModel(
     init {
         if (source is PlaybackSource.Stream) scope.coroutineContext[Job]?.let(NetworkUse::until)
         when (source) {
-            is PlaybackSource.Stream -> start(
-                Playback(source.stream, source.title, source.target, source.mediaItem, source.remembered),
-                searchSubtitles = true,
-            )
+            is PlaybackSource.Stream -> {
+                _state.update { it.copy(streamSubtitles = source.subtitles) }
+                start(Playback(source.stream, source.title, source.target, source.mediaItem, source.remembered), searchSubtitles = true)
+            }
             is PlaybackSource.Download -> scope.launch { openDownload(source.item) }
         }
     }
@@ -394,15 +401,20 @@ class PlayerViewModel(
 internal fun resumePositionFor(savedMs: Long, durationMs: Long): Long? =
     savedMs.takeIf { it > RESUME_MIN_MS && !isFinished(it, durationMs) }
 
-/** Combines the providers' groups into one group per language, sorted by language. */
+/** Combines the providers' groups into one group per language, sorted by language: first those the stream itself has. */
 internal fun mergeSubtitleGroups(groups: List<SubtitleGroup>): List<SubtitleGroup> =
     groups.groupBy { it.language }
         .map { (language, sameLanguage) -> SubtitleGroup(language, sameLanguage.flatMap { it.subtitles }) }
-        .sortedBy { it.language }
+        .sortedWith(compareBy({ group -> group.subtitles.none { it.provider == SubtitleProvider.Stream } }, { it.language }))
 
 /** The track in [language], if any. One with only the signs or foreign lines doesn't count. */
 internal fun List<SubtitleTrack>.inLanguage(language: SubtitleLanguage): SubtitleTrack? =
     firstOrNull { language.matchesTrack(it.language, it.title) && !PARTIAL_TRACK.containsMatchIn(it.title) }
+
+/** The subtitle in [language], if any: a whole one, and rather not one for the hearing-impaired. */
+@JvmName("subtitleInLanguage")
+internal fun List<Subtitle>.inLanguage(language: SubtitleLanguage): Subtitle? =
+    filter { language.matchesName(it.language) && !PARTIAL_TRACK.containsMatchIn(it.releaseName) }.minByOrNull { it.hearingImpaired }
 
 private val PARTIAL_TRACK = Regex("""(?i)\b(forced|signs?|songs?)\b""")
 

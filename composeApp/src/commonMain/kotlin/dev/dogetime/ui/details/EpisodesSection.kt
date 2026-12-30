@@ -48,6 +48,7 @@ import dev.dogetime.domain.MediaDetails
 import dev.dogetime.domain.Season
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.ui.components.ChoicePill
+import dev.dogetime.ui.components.GlassIconButton
 import dev.dogetime.ui.components.LocalDownloadedEpisodes
 import dev.dogetime.ui.components.MediaPoster
 import dev.dogetime.ui.components.dragToScroll
@@ -65,6 +66,8 @@ internal fun LazyListScope.episodesSection(
     onSeasonSelected: (Int) -> Unit,
     onWatch: (target: WatchTarget, title: String) -> Unit,
     playing: Pair<Int, Int>? = null,
+    /** With it, each episode has a download button. */
+    onDownload: ((target: WatchTarget, title: String) -> Unit)? = null,
 ) {
     if (details.seasons.isEmpty()) return
     item {
@@ -84,6 +87,7 @@ internal fun LazyListScope.episodesSection(
             onRetry = { episodes.seasonNumber?.let(onSeasonSelected) },
             onWatch = onWatch,
             playing = playing,
+            onDownload = onDownload,
         )
     }
 }
@@ -116,6 +120,7 @@ private fun EpisodeList(
     onRetry: () -> Unit,
     onWatch: (target: WatchTarget, title: String) -> Unit,
     playing: Pair<Int, Int>?,
+    onDownload: ((target: WatchTarget, title: String) -> Unit)?,
 ) {
     when (val content = episodes.content) {
         UiState.Loading -> Box(
@@ -141,15 +146,15 @@ private fun EpisodeList(
             content.data.forEach { episode ->
                 val progress = episodeProgress[episode.seasonNumber to episode.number]
                 val isDownloaded = (showId to (episode.seasonNumber to episode.number)) in downloadedEpisodes
+                val target = WatchTarget.Episode(showId, episode.seasonNumber, episode.number)
+                val label = "$showTitle S${episode.seasonNumber}E${episode.number}"
                 EpisodeRow(
                     episode = episode,
                     progress = progress,
                     isDownloaded = isDownloaded,
                     isPlaying = playing == (episode.seasonNumber to episode.number),
-                    onWatch = {
-                        val label = "$showTitle S${episode.seasonNumber}E${episode.number}"
-                        onWatch(WatchTarget.Episode(showId, episode.seasonNumber, episode.number), label)
-                    },
+                    onWatch = { onWatch(target, label) },
+                    onDownload = onDownload?.takeIf { !isDownloaded }?.let { download -> { download(target, label) } },
                 )
             }
         }
@@ -163,6 +168,7 @@ private fun EpisodeRow(
     isDownloaded: Boolean = false,
     isPlaying: Boolean = false,
     onWatch: () -> Unit,
+    onDownload: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -288,6 +294,15 @@ private fun EpisodeRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (onDownload != null) {
+            GlassIconButton(
+                icon = PlayerIcons.Download,
+                contentDescription = "Download episode ${episode.number}",
+                onClick = onDownload,
+                size = 40.dp,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
         }
     }
 }

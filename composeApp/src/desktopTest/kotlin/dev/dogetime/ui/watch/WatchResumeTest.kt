@@ -2,9 +2,17 @@ package dev.dogetime.ui.watch
 
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.runComposeUiTest
+import dev.dogetime.AppTheme
+import dev.dogetime.ChofoTheme
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.TorrentDownloadManager
 import dev.dogetime.data.KitsuMappingRepository
+import dev.dogetime.data.LinkSize
 import dev.dogetime.ui.player.PlaybackSource
 import dev.dogetime.ui.player.PlayerViewModel
 import dev.dogetime.data.DownloadRepository
@@ -20,6 +28,9 @@ import dev.dogetime.data.local.AppDatabase
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.RememberedStream
+import dev.dogetime.domain.Subtitle
+import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.SubtitleProvider
 import dev.dogetime.domain.WatchTarget
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -71,6 +82,8 @@ class WatchResumeTest {
                             "behaviorHints":{"filename":"MobLand.S01E03.mkv"}}]}""",
                         HttpStatusCode.OK, json,
                     )
+                    // Only with the headers that came with it, as the site wants.
+                    url == "https://subs.example/ar.vtt" && request.headers.getAll("User-Agent") == listOf("Plugin") -> respond("WEBVTT\n\n00:01.000 --> 00:02.000\nمرحبا\n")
                     else -> respond("{}", HttpStatusCode.NotFound, json)
                 }
             }
@@ -94,6 +107,7 @@ class WatchResumeTest {
         subdl = SubdlApi(client),
         watchHistory = history,
         resumeLastStream = resume,
+        findLinkSize = { LinkSize(1_503_238_553, isEstimate = false) },
     ).also { viewModels += it }
 
     private suspend fun WatchViewModel.settled(): WatchUiState = withTimeout(5_000) {
@@ -206,5 +220,57 @@ class WatchResumeTest {
         val state = watch(resume = true).settled()
         assertEquals(WatchStep.Torrents, state.step)
         assertEquals(null, state.remembered)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theDownloadListDownloadsWhatIsPickedInsteadOfPlayingIt() = runComposeUiTest {
+        // Watched before: the list for downloading still doesn't offer to carry on with it.
+        runBlocking {
+            history.saveProgress(target, show, 60_000, 3_000_000, stream = RememberedStream(RememberedStream.Kind.Direct, url = "https://cdn.example/old.mkv", fileName = "MobLand.S01E03.mkv"))
+            addons.install("https://debrid.example/key=1/manifest.json")
+        }
+        val vm = watch(resume = false)
+        setContent {
+            ChofoTheme(AppTheme.Midnight) {
+                WatchScreen(vm, target, "MobLand S1E3", createPlayerViewModel = { error("nothing should play") }, onBack = {}, toDownload = true)
+            }
+        }
+        waitUntil(timeoutMillis = 10_000) { onAllNodesWithText("Direct link", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Download MobLand S1E3").assertExists()
+        onNodeWithText("Continue with the same stream").assertDoesNotExist()
+        // The add-on gave no size: the link's server did.
+        waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Direct link  •  1.39 GB", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Direct link", substring = true).performClick()
+        waitUntil(timeoutMillis = 5_000) { vm.state.value.downloadChoice != null }
+        onNodeWithText("Start Download").assertExists()
+        assertEquals("https://cdn.example/fresh.mkv", vm.state.value.downloadChoice?.option?.directUrl)
+        assertEquals("1.39 GB", vm.state.value.downloadChoice?.option?.size)
+        assertEquals(WatchStep.Torrents, vm.state.value.step)
+    }
+
+    @Test
+    fun theStreamsOwnSubtitlesAreUsedFirst() = runBlocking {
+        val own = Subtitle("Kawaii Anime · Arabic", "Arabic", "", SubtitleProvider.Stream, "https://subs.example/ar.vtt", headers = mapOf("User-Agent" to "Plugin"))
+        val player = PlayerViewModel(
+            source = PlaybackSource.Stream(CapturedStream("https://cdn.example/a.mkv", emptyMap()), "MobLand S1E3", target, show, subtitles = listOf(own)),
+            watchHistory = history,
+            downloadManager = downloads,
+            subtitleDownloader = subtitles,
+            kitsuMapping = KitsuMappingRepository(client, scope),
+            stremioSubtitles = StremioSubtitlesApi(client),
+            subdl = SubdlApi(client),
+            openSubtitles = OpenSubtitlesApi(client),
+            ytsSubs = YtsSubsApi(client),
+        )
+        try {
+            assertEquals(listOf("Arabic"), player.state.value.subtitleGroups.map { it.language })
+            assertEquals(own, player.findSubtitle(SubtitleLanguage.Arabic))
+            player.pickSubtitle(own)
+            val shown = withTimeout(5_000) { player.state.first { it.subtitleFile != null || it.subtitleError != null } }
+            assertTrue("مرحبا" in java.io.File(shown.subtitleFile!!.path).readText(), shown.subtitleError.orEmpty())
+        } finally {
+            player.clear()
+        }
     }
 }

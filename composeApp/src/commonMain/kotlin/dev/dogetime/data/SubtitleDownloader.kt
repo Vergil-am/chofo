@@ -18,6 +18,7 @@ class SubtitleDownloader(
             SubtitleProvider.Subdl -> subdl.download(url)
             SubtitleProvider.YtsSubs -> ytsSubs.download(url)
             SubtitleProvider.Stremio -> stremioSubtitles.download(url)
+            SubtitleProvider.Stream -> stremioSubtitles.download(url, subtitle.headers)
         }
     }
 

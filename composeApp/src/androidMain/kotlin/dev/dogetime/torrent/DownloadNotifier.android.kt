@@ -94,7 +94,7 @@ internal actual object DownloadNotifier {
             val d = downloads.first()
             val percent = (d.progress * 100).toInt().coerceIn(0, 100)
             title = d.title
-            content = "$percent% • ${formatSpeed(d.downloadRate)} • ${d.peers} peers"
+            content = "$percent% • ${formatSpeed(d.downloadRate)}" + if (d.peers == NO_PEERS) "" else " • ${d.peers} peers"
             progressPercent = percent
         } else {
             val avgProgress = (downloads.map { it.progress }.average() * 100).toInt().coerceIn(0, 100)

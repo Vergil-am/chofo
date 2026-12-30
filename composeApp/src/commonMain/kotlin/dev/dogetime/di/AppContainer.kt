@@ -8,6 +8,7 @@ import dev.dogetime.core.torrentsEnded
 import dev.dogetime.data.ConnectionSpeedRepository
 import dev.dogetime.data.ConnectionSpeedTest
 import dev.dogetime.data.measureDownloadSpeed
+import dev.dogetime.data.directLinkSize
 import dev.dogetime.data.testDirectLink
 import dev.dogetime.data.DownloadRepository
 import dev.dogetime.data.FavoritesRepository
@@ -139,6 +140,7 @@ class AppContainer {
     val downloadManager: TorrentDownloadManager = TorrentDownloadManager(
         repository = downloadRepository,
         subtitleDownloader = subtitleDownloader,
+        httpClient = httpClient,
     )
 
     val offlineCopies: OfflineCopyFinder = OfflineCopyFinder(downloadRepository, downloadManager)
@@ -177,7 +179,8 @@ class AppContainer {
         siteAccess = siteAccess, // nuvio-plugins
         language = preferences.observeSubtitleLanguage(),
         connectionSpeed = connectionSpeed.observe(),
-        autoPlay = if (destination.chooseSource) null else AutoPlaySetup(
+        findLinkSize = { withContext(Dispatchers.Default) { directLinkSize(httpClient, it) } },
+        autoPlay = if (destination.chooseSource || destination.toDownload) null else AutoPlaySetup(
             enabled = preferences.observeAutoPlayEnabled(),
             preferredQuality = preferences.observePreferredQuality(),
             screenHeight = screenHeightPixels(),

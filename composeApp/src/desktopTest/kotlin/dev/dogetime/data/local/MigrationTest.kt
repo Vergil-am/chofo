@@ -38,7 +38,7 @@ class MigrationTest {
             )
         }
 
-        helper.runMigrationsAndValidate(7, ALL_MIGRATIONS.toList()).use { db ->
+        helper.runMigrationsAndValidate(8, ALL_MIGRATIONS.toList()).use { db ->
             assertEquals(listOf("Fight Club"), db.strings("SELECT title FROM favorites"))
         }
     }
@@ -128,6 +128,19 @@ class MigrationTest {
                 "INSERT INTO watchlist VALUES (550, 'Movie', 'PlanToWatch', 'Fight Club', '', NULL, NULL, 8.4, '1999', 2000, 0, 1)",
             )
             assertEquals(listOf("PlanToWatch"), db.strings("SELECT status FROM watchlist"))
+        }
+    }
+
+    @Test
+    fun migrate7To8KeepsDownloads() {
+        helper.createDatabase(7).use { db ->
+            db.execSQL(
+                "INSERT INTO downloads (id, title, magnet, infoHash, quality, totalBytes, downloadedBytes, progress, downloadRate, peers, status, createdAt) " +
+                    "VALUES ('a_movie', 'Fight Club', 'magnet:?', 'a', '1080p', 1, 1, 1.0, 0, 0, 'COMPLETED', 1)",
+            )
+        }
+        helper.runMigrationsAndValidate(8, listOf(MIGRATION_7_8)).use { db ->
+            assertEquals(listOf("Fight Club"), db.strings("SELECT title FROM downloads WHERE directUrl IS NULL AND headers IS NULL"))
         }
     }
 

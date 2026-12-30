@@ -12,7 +12,6 @@ import dev.dogetime.plugins.BlockedSite
 import dev.dogetime.ui.sitecheck.BlockedSitesRow
 import dev.dogetime.Mocha
 import androidx.compose.ui.text.font.FontWeight
-import dev.dogetime.ui.components.GlassIconButton
 import dev.dogetime.ui.components.GlassCard
 import dev.dogetime.ui.components.ChoicePill
 import androidx.compose.foundation.background
@@ -45,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -87,8 +87,8 @@ internal val TorrentOption.group: QualityGroup
 
 /**
  * The [torrents] [provider] lists for the title, best first (see [bestFirst]), filtered by [QualityGroup]
- * (Full HD at first); picking one plays it. With [onChooseDownload], each row also has a download
- * button, which opens the download dialog for [downloadChoice].
+ * (Full HD at first); picking one plays it. With [toDownload] picking one is for downloading it, which
+ * the download dialog for [downloadChoice] confirms.
  */
 @Composable
 internal fun TorrentPicker(
@@ -102,10 +102,15 @@ internal fun TorrentPicker(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     onPick: (TorrentOption) -> Unit,
-    onChooseDownload: ((TorrentOption) -> Unit)?,
     onDismissDownload: () -> Unit,
     onDownload: (TorrentOption, Subtitle?) -> Unit,
     modifier: Modifier = Modifier,
+    toDownload: Boolean = false,
+    /** Adds the size to a direct link that came without one, once [onFindSize] found it. */
+    withSize: (TorrentOption) -> TorrentOption = { it },
+    onFindSize: suspend (TorrentOption) -> Unit = {},
+    /** Free space, in bytes, for what's picked, or null if unknown. */
+    freeSpace: () -> Long? = ::streamingSpaceBytes,
     /** The stream last played for this title, offered at the top to carry on with. */
     remembered: RememberedStream? = null,
     isResuming: Boolean = false,
@@ -120,13 +125,16 @@ internal fun TorrentPicker(
     onUnlockSite: (BlockedSite) -> Unit = {},
 ) {
     var group by remember(provider) { mutableStateOf(QualityGroup.FullHd) }
-    // Read once: streams bigger than this can't be played from start to end on this device.
-    val freeSpace = remember { streamingSpaceBytes() }
+    // Read once: streams bigger than this can't be played from start to end, or saved, on this device.
+    val space = remember { freeSpace() }
+    // How smoothly a stream plays doesn't matter for a download: just torrents nobody has go last.
+    val shownRating: (TorrentOption) -> StreamRating? =
+        if (toDownload) { option -> rate(option).takeIf { it == StreamRating.WontPlay } } else rate
     val providerName = provider?.name ?: "this add-on"
 
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (backdropUrl != null) BlurredBackdrop(backdropUrl, Modifier.fillMaxSize())
-        WatchPage(title = title, pageShown = false, onBack = onBack) {
+        WatchPage(title = if (toDownload) "Download $title" else title, pageShown = false, onBack = onBack) {
             Column(Modifier.fillMaxSize()) {
                 if (remembered != null) ContinueRow(remembered, isResuming, onResume)
                 ProviderChips(addons = addons, selected = provider, onSelect = onSelectProvider)
@@ -139,7 +147,7 @@ internal fun TorrentPicker(
                     is UiState.Success -> if (state.data.isEmpty()) {
                         Message("No streams found on $providerName for this title.", onRetry = onRetry)
                     } else {
-                        val shown = remember(state.data, group, rate, language) { state.data.filter { it.group == group }.bestFirst(language, rate) }
+                        val shown = remember(state.data, group, rate, language, toDownload) { state.data.filter { it.group == group }.bestFirst(language, shownRating) }
                         QualityChips(selected = group, onSelect = { group = it })
                         if (shown.isEmpty() && !loadingMore) {
                             Text(
@@ -158,17 +166,18 @@ internal fun TorrentPicker(
                         ) {
                             val mixed = state.data.isFromSeveralSources()
                             streamItems(shown, loadingMore = loadingMore) { option ->
+                                LaunchedEffect(option) { onFindSize(option) }
+                                val sized = withSize(option)
                                 TorrentRow(
-                                    option = option,
+                                    option = sized,
                                     showSource = mixed,
-                                    freeSpace = freeSpace,
-                                    rating = rate(option),
+                                    freeSpace = space,
+                                    toDownload = toDownload,
+                                    rating = shownRating(option),
                                     language = language,
                                     // TV: the remote starts on the best stream, unless there's one to resume.
                                     modifier = if (remembered == null && option === shown.first()) Modifier.initialFocus() else Modifier,
-                                    onClick = { onPick(option) },
-                                    // Direct links play, but only torrents can be downloaded.
-                                    onDownloadClick = onChooseDownload?.takeIf { option.isTorrent }?.let { choose -> { choose(option) } },
+                                    onClick = { onPick(sized) },
                                 )
                             }
                         }
@@ -248,11 +257,12 @@ internal fun QualityChips(selected: QualityGroup, onSelect: (QualityGroup) -> Un
 internal fun TorrentRow(
     option: TorrentOption,
     onClick: () -> Unit,
-    onDownloadClick: (() -> Unit)? = null,
     isPlaying: Boolean = false,
     modifier: Modifier = Modifier,
     /** Free space for streaming (see [streamingSpaceBytes]): a torrent bigger than it gets a warning. */
     freeSpace: Long? = null,
+    /** Picking it downloads it: [freeSpace] is then for downloads. */
+    toDownload: Boolean = false,
     /** Name the source that found it (when the list mixes several). */
     showSource: Boolean = false,
     /** How well it should play on this connection, shown as a label. */
@@ -260,7 +270,7 @@ internal fun TorrentRow(
     /** The user's language: only labels with it are filled in. Without one, they all are. */
     language: SubtitleLanguage? = null,
 ) {
-    val tooBig = freeSpace != null && option.isTorrent &&
+    val tooBig = freeSpace != null && (option.isTorrent || toDownload) &&
         (option.size?.let(::parseSizeBytes) ?: 0L) > freeSpace
     GlassCard(onClick = onClick, modifier = modifier.widthIn(max = 640.dp).fillMaxWidth()) {
     Row(
@@ -340,7 +350,8 @@ internal fun TorrentRow(
             )
             if (tooBig && freeSpace != null) {
                 Text(
-                    text = "Bigger than the free space on this device (${formatGigabytes(freeSpace)}): it will stop part way",
+                    text = "Bigger than the free space on this device (${formatGigabytes(freeSpace)})" +
+                        if (toDownload) "" else ": it will stop part way",
                     style = MaterialTheme.typography.labelMedium,
                     color = Mocha.Red,
                 )
@@ -357,14 +368,7 @@ internal fun TorrentRow(
             }
         }
 
-        if (onDownloadClick != null) {
-            GlassIconButton(
-                icon = PlayerIcons.Download,
-                contentDescription = "Download torrent with subtitles",
-                onClick = onDownloadClick,
-                size = 40.dp,
-            )
-        }
+        if (toDownload) Icon(PlayerIcons.Download, contentDescription = "Download", tint = Mocha.Subtext0, modifier = Modifier.size(20.dp))
     }
     }
 }

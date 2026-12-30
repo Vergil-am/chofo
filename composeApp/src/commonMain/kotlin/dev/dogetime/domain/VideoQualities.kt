@@ -18,9 +18,10 @@ fun qualitiesFor(screenHeight: Int?): List<Int> =
     PREFERRED_QUALITIES.filter { fitsScreen(it, screenHeight) }.ifEmpty { listOf(PREFERRED_QUALITIES.last()) }
 
 /** The height in a quality label ("1080p", "4k HDR"), or null when it names none. */
-internal val TorrentOption.videoHeight: Int?
-    get() {
-        val label = quality.trim().substringBefore(' ').lowercase()
-        if (label == "4k") return 2160
-        return Regex("""^(\d{3,4})p?$""").find(label)?.groupValues?.get(1)?.toIntOrNull()
-    }
+internal fun qualityHeight(quality: String): Int? {
+    val label = quality.trim().substringBefore(' ').lowercase()
+    if (label == "4k") return 2160
+    return Regex("""^(\d{3,4})p?$""").find(label)?.groupValues?.get(1)?.toIntOrNull()
+}
+
+internal val TorrentOption.videoHeight: Int? get() = qualityHeight(quality)

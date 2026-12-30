@@ -179,12 +179,12 @@ internal fun DownloadCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${(item.progress * 100).toInt()}% · ${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
+                                text = "${(item.progress * 100).toInt()}% · ${formatBytes(item.downloadedBytes)}" + if (item.totalBytes > 0) " / ${formatBytes(item.totalBytes)}" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${formatSpeed(item.downloadRate)} · ${item.peers} peers",
+                                text = formatSpeed(item.downloadRate) + if (item.directUrl == null) " · ${item.peers} peers" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold,

@@ -15,7 +15,7 @@ import kotlinx.coroutines.IO
         FavoriteEntity::class, WatchHistoryEntity::class, DownloadEntity::class, PreferenceEntity::class, WatchlistEntity::class,
         WatchLogEntity::class, ActivityDayEntity::class,
     ],
-    version = 7,
+    version = 8,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {

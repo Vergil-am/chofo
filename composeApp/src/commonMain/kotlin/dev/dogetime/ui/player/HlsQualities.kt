@@ -48,6 +48,12 @@ internal fun parseHlsVariants(playlist: String, playlistUrl: String): List<HlsVa
     return variants
 }
 
+/** The one to save for a stream labelled [height]: the best that isn't bigger than it, else the best. */
+internal fun List<HlsVariant>.bestFor(height: Int?): HlsVariant? {
+    val best = compareBy<HlsVariant>({ it.qualityHeight }, { it.bitrate })
+    return filter { height != null && it.qualityHeight in 1..height }.maxWithOrNull(best) ?: maxWithOrNull(best)
+}
+
 /** A master playlist's qualities: one entry per height, best bitrate first. */
 internal fun parseHlsQualities(playlist: String, playlistUrl: String): List<VideoQuality> =
     parseHlsVariants(playlist, playlistUrl).map { VideoQuality(it.height, it.bitrate, key = it.url) }.bestPerHeight()

@@ -78,6 +78,8 @@ fun DetailsScreen(
     modifier: Modifier = Modifier,
     /** Lists the streams of what Play would play, to choose from. */
     onChooseSource: (target: WatchTarget, title: String, backdropUrl: String?, mediaItem: MediaItem?) -> Unit = { _, _, _, _ -> },
+    /** Lists the streams of a movie or episode, to download one. Null where downloads don't work. */
+    onDownload: ((target: WatchTarget, title: String, backdropUrl: String?, mediaItem: MediaItem?) -> Unit)? = null,
     watchHistory: WatchHistoryRepository? = null,
     initialItem: MediaItem? = null,
     watchlist: WatchlistRepository? = null,
@@ -142,6 +144,16 @@ fun DetailsScreen(
                         detailsData.item,
                     )
                 },
+                onDownload = onDownload?.let { download ->
+                    { target, title ->
+                        download(
+                            target.withMetadata(imdbId = detailsData.imdbId, kitsuId = detailsData.kitsuId),
+                            title,
+                            detailsData.item.backdropUrl,
+                            detailsData.item,
+                        )
+                    }
+                },
                 isFavorite = isFavorite,
                 onToggleFavorite = viewModel::toggleFavorite,
                 watchlist = if (watchlist != null && state is UiState.Success) {
@@ -188,6 +200,7 @@ private fun DetailsContent(
     onSeasonSelected: (Int) -> Unit,
     onWatch: (target: WatchTarget, title: String) -> Unit,
     onChooseSource: (target: WatchTarget, title: String) -> Unit,
+    onDownload: ((target: WatchTarget, title: String) -> Unit)?,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     watchlist: WatchlistControl?,
@@ -202,10 +215,10 @@ private fun DetailsContent(
         val heroHeight = if (isMediumOrWider) maxHeight else maxHeight * 0.7f
 
         if (wide && details.seasons.isNotEmpty()) {
-            WideDetails(details, episodes, episodeProgress, onSeasonSelected, onWatch, onChooseSource, isFavorite, onToggleFavorite, watchlist, playButton, onOpen, heroHeight)
+            WideDetails(details, episodes, episodeProgress, onSeasonSelected, onWatch, onChooseSource, onDownload, isFavorite, onToggleFavorite, watchlist, playButton, onOpen, heroHeight)
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                detailsSection(details, onWatch, isFavorite, onToggleFavorite, watchlist, onChooseSource = onChooseSource, playButton = playButton, heroHeight = heroHeight, includeOverviewInHero = isMediumOrWider, episodeProgress = episodeProgress)
+                detailsSection(details, onWatch, isFavorite, onToggleFavorite, watchlist, onChooseSource = onChooseSource, onDownload = onDownload, playButton = playButton, heroHeight = heroHeight, includeOverviewInHero = isMediumOrWider, episodeProgress = episodeProgress)
                 if (isLoading) {
                     item {
                         Box(
@@ -218,7 +231,7 @@ private fun DetailsContent(
                         }
                     }
                 }
-                episodesSection(details, episodes, episodeProgress, onSeasonSelected, onWatch)
+                episodesSection(details, episodes, episodeProgress, onSeasonSelected, onWatch, onDownload = onDownload)
                 castSection(details)
                 relatedSection(details, onOpen)
             }
@@ -240,6 +253,7 @@ private fun WideDetails(
     onSeasonSelected: (Int) -> Unit,
     onWatch: (target: WatchTarget, title: String) -> Unit,
     onChooseSource: (target: WatchTarget, title: String) -> Unit,
+    onDownload: ((target: WatchTarget, title: String) -> Unit)?,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     watchlist: WatchlistControl?,
@@ -288,6 +302,7 @@ private fun WideDetails(
                     details = details,
                     onWatch = onWatch,
                     onChooseSource = onChooseSource,
+                    onDownload = onDownload,
                     isFavorite = isFavorite,
                     onToggleFavorite = onToggleFavorite,
                     watchlist = watchlist,
@@ -311,7 +326,7 @@ private fun WideDetails(
                     .clip(GlassPanelShape)
                     .glassOrSolid(hazeState, rememberGlassPanelStyle(), GlassPanelShape),
             ) {
-                episodesSection(details, episodes, episodeProgress, onSeasonSelected, onWatch)
+                episodesSection(details, episodes, episodeProgress, onSeasonSelected, onWatch, onDownload = onDownload)
             }
         }
     }

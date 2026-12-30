@@ -25,8 +25,10 @@ data class TorrentOption(
     val hidesSeeking: Boolean = false,
     /** Codes of its languages, "AR" or "EN" and "HI": the stream's own, or else all its plugin's. Also "Dual" and "Multi". */
     val languages: List<String> = emptyList(),
+    /** The subtitle files that come with it. */
+    val subtitles: List<Subtitle> = emptyList(),
 ) {
-    /** A torrent, as opposed to a direct link: only these can be downloaded. */
+    /** A torrent, as opposed to a direct link. */
     val isTorrent: Boolean get() = directUrl == null
 }
 

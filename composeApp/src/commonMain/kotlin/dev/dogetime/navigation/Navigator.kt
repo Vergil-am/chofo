@@ -46,6 +46,8 @@ sealed interface Destination {
         val fromBeginning: Boolean = false,
         /** List the streams to choose from, even when autoplay is on. */
         val chooseSource: Boolean = false,
+        /** List the streams to download one, instead of playing it. */
+        val toDownload: Boolean = false,
     ) : Destination
     @Serializable
     data class OfflineWatch(

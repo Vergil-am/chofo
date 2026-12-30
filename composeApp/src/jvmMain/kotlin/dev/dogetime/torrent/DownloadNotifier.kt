@@ -1,5 +1,8 @@
 package dev.dogetime.torrent
 
+/** The number of peers of a download that isn't a torrent. */
+internal const val NO_PEERS = -1
+
 internal expect object DownloadNotifier {
     fun notifyProgress(
         id: String,

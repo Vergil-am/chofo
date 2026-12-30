@@ -3,10 +3,14 @@ package dev.dogetime.data.plugins
 import dev.dogetime.data.streamLanguages
 import dev.dogetime.data.torrentLanguages
 import dev.dogetime.data.StreamPart
+import dev.dogetime.data.languageCodes
 import dev.dogetime.data.addons.StreamAddon
 import dev.dogetime.data.mergedStreams
 import dev.dogetime.data.local.PreferenceDao
 import dev.dogetime.data.local.PreferenceEntity
+import dev.dogetime.domain.Subtitle
+import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.SubtitleProvider
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.plugins.PluginManager
@@ -14,6 +18,7 @@ import dev.dogetime.plugins.PluginRequest
 import dev.dogetime.plugins.PluginScraper
 import dev.dogetime.plugins.PluginStorage
 import dev.dogetime.plugins.PluginStream
+import dev.dogetime.plugins.PluginSubtitle
 import dev.dogetime.plugins.TYPE_MOVIE
 import dev.dogetime.plugins.TYPE_TV
 import kotlinx.coroutines.flow.Flow
@@ -132,8 +137,31 @@ internal fun PluginStream.toOption(pluginName: String, pluginLanguages: List<Str
         // A torrent's name often tells, where the plugin's languages are only what it may have.
         languages = (if (magnet != null && language.isNullOrBlank()) torrentLanguages(listOfNotNull(name, title)) else emptyList())
             .ifEmpty { streamLanguages(language, pluginLanguages) },
+        subtitles = subtitles.mapNotNull { it.toSubtitle(pluginName) }.distinctBy { it.downloadUrl },
     )
 }
+
+private fun PluginSubtitle.toSubtitle(pluginName: String): Subtitle? {
+    if (!url.startsWith("http", ignoreCase = true)) return null
+    val label = name ?: language
+    return Subtitle(
+        releaseName = "$pluginName · $label",
+        // Named as the subtitle sites do, so they're listed together and the user's language is found.
+        language = subtitleLanguage(language)?.displayName ?: subtitleLanguage(label)?.displayName ?: label,
+        author = "",
+        provider = SubtitleProvider.Stream,
+        downloadUrl = url,
+        hearingImpaired = HEARING_IMPAIRED.containsMatchIn(label),
+        headers = headers,
+    )
+}
+
+private val HEARING_IMPAIRED = Regex("""(?i)\b(sdh|cc|hi)\b""")
+
+/** The language plugins write as "ar", "eng", "en-US", "Arabic" or "English [CC]". */
+private fun subtitleLanguage(text: String): SubtitleLanguage? =
+    SubtitleLanguage.entries.firstOrNull { it.matchesTrack(text, "") || it.matchesName(text) }
+        ?: languageCodes(text).firstNotNullOfOrNull { SubtitleLanguage.ofCode(it.lowercase()) }
 
 /**
  * The plugin's quality as the stream list groups it ("4K", "1080p", "720p", "480p"…): plugins write

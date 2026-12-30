@@ -5,16 +5,23 @@ import dev.dogetime.data.SubtitleDownloader
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.DownloadStatus
 import dev.dogetime.domain.Subtitle
+import dev.dogetime.domain.qualityHeight
 import dev.dogetime.torrent.DownloadNotifier
+import dev.dogetime.torrent.NO_PEERS
 import dev.dogetime.torrent.torrentDownloadsDir
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.libtorrent4j.AddTorrentParams
@@ -55,11 +62,18 @@ private val SUBTITLE_EXTENSIONS = listOf(".srt", ".vtt", ".ass")
 actual class TorrentDownloadManager actual constructor(
     actual val repository: DownloadRepository,
     private val subtitleDownloader: SubtitleDownloader,
+    httpClient: HttpClient?,
 ) {
     actual val isSupported: Boolean = true
 
+    actual fun freeSpaceBytes(): Long? = runCatching { torrentDownloadsDir().usableSpace }.getOrNull()?.takeIf { it > 0 }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val direct = httpClient?.let { DirectDownloader(it) }
+
+    /** Held while a direct download's files and row are in use, by its id: a stopped one may take a moment to let go. */
+    private val directLocks = ConcurrentHashMap<String, Mutex>()
     private val activeHandles = ConcurrentHashMap<String, TorrentHandle>()
 
     // Track active wanted file indices per torrent infoHash to support multiple episodes from the same torrent
@@ -98,6 +112,10 @@ actual class TorrentDownloadManager actual constructor(
     ) {
         // Cancel existing job if active for this download item
         activeJobs[item.id]?.cancel()
+        if (item.directUrl != null) {
+            startDirect(item, item.directUrl, selectedSubtitle)
+            return
+        }
 
         val speedMeter = TorrentSpeedMeter(item.infoHash.lowercase())
         val job = scope.launch {
@@ -322,11 +340,85 @@ actual class TorrentDownloadManager actual constructor(
         activeJobs[item.id] = job
     }
 
+    private fun startDirect(item: DownloadItem, url: String, selectedSubtitle: Subtitle?) {
+        val job = scope.launch {
+            directLocks.getOrPut(item.id) { Mutex() }.withLock {
+                val before = repository.getById(item.id)
+                var latest = item.copy(
+                    status = DownloadStatus.DOWNLOADING,
+                    errorMessage = null,
+                    subtitleFilePath = (item.subtitleFilePath ?: before?.subtitleFilePath)?.takeIf { File(it).isFile },
+                )
+                latest = latest.copy(subtitleLanguage = (item.subtitleLanguage ?: before?.subtitleLanguage).takeIf { latest.subtitleFilePath != null })
+                suspend fun fail(message: String) {
+                    DownloadNotifier.notifyFailed(id = item.id, title = item.title, error = message)
+                    repository.upsert(latest.copy(status = DownloadStatus.ERROR, errorMessage = message, downloadRate = 0L))
+                }
+                try {
+                    repository.upsert(latest)
+                    val downloader = direct ?: return@withLock fail("Direct links can't be downloaded here.")
+                    val dir = File(torrentDownloadsDir(), item.infoHash).apply { mkdirs() }
+                    val name = safeFileName(item.title)
+
+                    /** The subtitle goes next to the video, named after it. */
+                    suspend fun fetchSubtitle() {
+                        val subtitle = selectedSubtitle ?: return
+                        val saved = runCatching { subtitleDownloader.downloadAndSaveSidecar(File(dir, "$name.mp4").path, subtitle) }
+                            .onFailure { if (it is CancellationException) throw it }.getOrNull() ?: return
+                        latest = latest.copy(subtitleFilePath = saved, subtitleLanguage = subtitle.language)
+                    }
+                    fetchSubtitle()
+
+                    val progress = DirectProgress()
+                    val video = coroutineScope {
+                        val reporting = launch {
+                            var last: Long? = null
+                            while (isActive) {
+                                val done = progress.doneBytes.get()
+                                // What was there from before isn't speed.
+                                val rate = last?.let { (done - it).coerceAtLeast(0) * 1_000 / POLL_INTERVAL_MS } ?: 0
+                                last = done.takeIf { it > 0 }
+                                latest = latest.copy(
+                                    progress = progress.fraction.coerceIn(0f, 1f), downloadedBytes = done,
+                                    totalBytes = progress.totalBytes, downloadRate = rate,
+                                )
+                                repository.upsert(latest)
+                                DownloadNotifier.notifyProgress(item.id, item.title, latest.progress, rate, peers = NO_PEERS)
+                                delay(POLL_INTERVAL_MS)
+                            }
+                        }
+                        downloader.download(url, item.headers, dir, name, qualityHeight(item.quality), progress).also { reporting.cancelAndJoin() }
+                    }
+                    if (latest.subtitleFilePath == null) fetchSubtitle()
+                    val size = progress.doneBytes.get()
+                    repository.upsert(
+                        latest.copy(
+                            status = DownloadStatus.COMPLETED, progress = 1f, downloadedBytes = size, totalBytes = size,
+                            downloadRate = 0L, videoFilePath = video.absolutePath,
+                        ),
+                    )
+                    DownloadNotifier.notifyCompleted(item.id, item.title)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(e.message ?: "Download failed")
+                }
+            }
+        }
+        activeJobs[item.id] = job
+        NetworkUse.until(job)
+        job.invokeOnCompletion { activeJobs.remove(item.id, job) }
+    }
+
     actual fun pauseDownload(id: String) {
         DownloadNotifier.cancel(id)
         activeJobs.remove(id)?.cancel()
         scope.launch {
             val item = repository.getById(id)
+            if (item?.directUrl != null) {
+                directLocks.getOrPut(id) { Mutex() }.withLock { repository.updateStatus(id, DownloadStatus.PAUSED) }
+                return@launch
+            }
             if (item != null) {
                 val hashHex = item.infoHash
                 val wantedSet = wantedFilesByHash[hashHex]
@@ -359,6 +451,13 @@ actual class TorrentDownloadManager actual constructor(
 
         scope.launch {
             val item = repository.getById(id)
+            if (item?.directUrl != null) {
+                directLocks.getOrPut(id) { Mutex() }.withLock {
+                    if (deleteFiles) File(torrentDownloadsDir(), item.infoHash).deleteRecursively()
+                    repository.deleteById(id)
+                }
+                return@launch
+            }
             if (item != null) {
                 val hashHex = item.infoHash
                 val wantedSet = wantedFilesByHash[hashHex]

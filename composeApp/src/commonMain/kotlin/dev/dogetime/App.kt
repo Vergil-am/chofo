@@ -427,6 +427,11 @@ private fun AppContent() {
                                             onChooseSource = { target, title, backdropUrl, mediaItem ->
                                                 navigator.open(Destination.Watch(target, title, backdropUrl, mediaItem, chooseSource = true))
                                             },
+                                            onDownload = if (container.downloadManager.isSupported) {
+                                                { target, title, backdropUrl, mediaItem ->
+                                                    navigator.open(Destination.Watch(target, title, backdropUrl, mediaItem, toDownload = true))
+                                                }
+                                            } else null,
                                             onOpen = openDetails,
                                             modifier = destModifier,
                                         )
@@ -436,6 +441,7 @@ private fun AppContent() {
                                             },
                                             target = targetDestination.target,
                                             title = targetDestination.title,
+                                            toDownload = targetDestination.toDownload,
                                             torrentBufferSeconds = torrentBufferSeconds,
                                             // "Start from the beginning" applies to the first player only, not
                                             // after a change of source mid-way.

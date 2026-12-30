@@ -40,7 +40,7 @@ private const val MAX_MS = 1_500L
 private const val WHOLE_TEST_MS = 6_000L
 
 /** Smaller than any episode: a "this video was removed" clip, or an error page. */
-private const val MIN_VIDEO_BYTES = 1_000_000L
+internal const val MIN_VIDEO_BYTES = 1_000_000L
 
 /** They'd contradict the test's own request. */
 private val SKIPPED_HEADERS = setOf("range", "host", "content-length", "content-type", "accept-encoding")
@@ -117,7 +117,7 @@ private suspend fun HttpClient.fetchStart(url: String, headers: Map<String, Stri
     }
 }
 
-private fun HttpRequestBuilder.videoHeaders(headers: Map<String, String>) {
+internal fun HttpRequestBuilder.videoHeaders(headers: Map<String, String>) {
     headers.forEach { (name, value) -> if (name.lowercase() !in SKIPPED_HEADERS) header(name, value) }
     header(HttpHeaders.Range, "bytes=0-")
     header(HttpHeaders.AcceptEncoding, "identity")
@@ -125,5 +125,5 @@ private fun HttpRequestBuilder.videoHeaders(headers: Map<String, String>) {
 }
 
 /** "bytes 0-99/1234" names the whole file's size; without ranges, it's the response's own. */
-private fun HttpResponse.totalBytes(): Long? =
+internal fun HttpResponse.totalBytes(): Long? =
     headers[HttpHeaders.ContentRange]?.substringAfterLast('/')?.toLongOrNull() ?: contentLength()?.takeIf { headers[HttpHeaders.ContentRange] == null }

@@ -96,11 +96,12 @@ class StremioSubtitlesApi(
     }
 
     /**
-     * Downloads subtitle bytes from [url].
+     * Downloads subtitle bytes from [url], with any [headers] it needs.
      */
-    suspend fun download(url: String): ByteArray {
+    suspend fun download(url: String, headers: Map<String, String> = emptyMap()): ByteArray {
         return client.get(url) {
-            header("User-Agent", USER_AGENT)
+            headers.forEach { (name, value) -> header(name, value) }
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) header("User-Agent", USER_AGENT)
         }.readRawBytes()
     }
 }

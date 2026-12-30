@@ -110,5 +110,13 @@ internal val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+/** v8 added downloads of direct links. */
+internal val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `downloads` ADD COLUMN `directUrl` TEXT")
+        connection.execSQL("ALTER TABLE `downloads` ADD COLUMN `headers` TEXT")
+    }
+}
+
 internal val ALL_MIGRATIONS: Array<Migration> =
-    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+    arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)

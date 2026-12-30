@@ -5,6 +5,7 @@ import androidx.room.PrimaryKey
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.DownloadStatus
 import dev.dogetime.domain.MediaType
+import kotlinx.serialization.json.Json
 
 @Entity(tableName = "downloads")
 data class DownloadEntity(
@@ -33,6 +34,9 @@ data class DownloadEntity(
     val subtitleFilePath: String?,
     val subtitleLanguage: String?,
     val createdAt: Long,
+    val directUrl: String? = null,
+    /** A JSON object. */
+    val headers: String? = null,
 ) {
     fun toDomain(): DownloadItem = DownloadItem(
         id = id,
@@ -59,6 +63,8 @@ data class DownloadEntity(
         subtitleFilePath = subtitleFilePath,
         subtitleLanguage = subtitleLanguage,
         createdAt = createdAt,
+        directUrl = directUrl,
+        headers = headers?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty(),
     )
 
     companion object {
@@ -87,6 +93,8 @@ data class DownloadEntity(
             subtitleFilePath = item.subtitleFilePath,
             subtitleLanguage = item.subtitleLanguage,
             createdAt = item.createdAt,
+            directUrl = item.directUrl,
+            headers = item.headers.takeIf { it.isNotEmpty() }?.let { Json.encodeToString(it) },
         )
     }
 }

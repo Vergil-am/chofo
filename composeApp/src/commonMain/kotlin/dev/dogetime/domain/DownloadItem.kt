@@ -36,4 +36,8 @@ data class DownloadItem(
     val subtitleFilePath: String? = null,
     val subtitleLanguage: String? = null,
     val createdAt: Long = 0L,
+    /** Set for a direct link instead of a torrent; [magnet] is then empty, and [infoHash] names its folder. */
+    val directUrl: String? = null,
+    /** Headers [directUrl] needs. */
+    val headers: Map<String, String> = emptyMap(),
 )
