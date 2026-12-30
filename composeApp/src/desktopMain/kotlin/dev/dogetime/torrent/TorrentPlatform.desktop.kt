@@ -3,6 +3,7 @@ package dev.dogetime.torrent
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import org.jetbrains.skiko.Library
 
 private val appDir = File(System.getProperty("user.home"), ".dogetime")
 
@@ -23,6 +24,9 @@ internal actual fun torrentDownloadsDir(): File {
  * out once and its path handed to libtorrent4j.
  */
 internal actual fun prepareTorrentLibrary() {
+    // Skia has to be loaded first. On Linux each library brings its own copy of the C++ runtime, and
+    // when libtorrent's is there first, Skia crashes the whole app on its first colour filter.
+    runCatching { Library.load() }
     val os = System.getProperty("os.name")
     val arm = System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }
     val resource = when {
