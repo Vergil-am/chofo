@@ -75,7 +75,7 @@ internal class QuickJsPluginEngine(
         clock: PausableClock,
         onStreams: (List<PluginStream>) -> Unit,
     ): List<PluginStream> {
-        val fetch = FetchBridge(fetchClient, environment.siteChecks, clock)
+        val fetch = FetchBridge(fetchClient, environment.siteChecks, clock, scraper.key)
         val dom = DomBridge()
         val result = CompletableDeferred<String>()
         val raw = try {

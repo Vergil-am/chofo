@@ -31,6 +31,14 @@ object DesktopWebEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val baseDir = File(System.getProperty("user.home"), ".dogetime")
 
+    /** Whether Chromium was downloaded already, and works as far as known. KCEF leaves this file once it's unpacked. */
+    val isInstalled: Boolean
+        get() = when (state) {
+            WebEngineState.Ready -> true
+            is WebEngineState.Failed, is WebEngineState.Downloading, WebEngineState.RestartRequired -> false
+            WebEngineState.NotStarted, WebEngineState.Preparing -> File(baseDir, "kcef-bundle/install.lock").exists()
+        }
+
     fun start() {
         if (state != WebEngineState.NotStarted) return
         state = WebEngineState.Preparing

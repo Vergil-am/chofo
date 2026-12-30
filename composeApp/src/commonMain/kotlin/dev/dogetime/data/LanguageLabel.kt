@@ -1,56 +1,60 @@
-package dev.dogetime.data.plugins
+package dev.dogetime.data
 
-private const val MAX_SHOWN = 3
-private const val MULTI = "Multi"
+import dev.dogetime.domain.MULTI
 
 /**
- * The languages to show on a stream, such as "AR" or "EN, HI, TA +2": the stream's own when it says
- * ([stream], free text: "ar", "jp", "Hindi-English", "Multi Audio"), otherwise all its plugin's
- * ([plugin], from the manifest). Null when neither names a known language.
+ * The languages of a stream: its own when it says ([stream], free text: "ar", "jp", "Hindi-English",
+ * "Multi Audio"), otherwise all its plugin's ([plugin], from the manifest). Empty when neither names a
+ * known language.
  */
-internal fun languageLabel(stream: String?, plugin: List<String>): String? {
-    val codes = languageCodes(stream.orEmpty()).ifEmpty { languageCodes(plugin.joinToString(" ")) }
-    if (codes.isEmpty()) return null
-    val more = codes.size - MAX_SHOWN
-    return codes.take(MAX_SHOWN).joinToString(", ") + if (more > 0) " +$more" else ""
-}
+internal fun streamLanguages(stream: String?, plugin: List<String>): List<String> =
+    languageCodes(stream.orEmpty()).ifEmpty { languageCodes(plugin.joinToString(" ")) }
 
-private fun languageCodes(text: String): List<String> =
+internal fun languageCodes(text: String): List<String> =
     text.lowercase().split(Regex("[^\\p{L}]+")).mapNotNull { CODES[it] }.distinct()
         // "Multi" only says something when no language is named.
         .let { codes -> codes.filter { it != MULTI }.ifEmpty { codes } }
 
 /** What plugins write → the code shown. Region codes ("en-US") and other words aren't in it, so they're dropped. */
-private val CODES: Map<String, String> = buildMap {
+internal val CODES: Map<String, String> = buildMap {
     fun add(code: String, vararg names: String) {
         put(code.lowercase(), code)
         names.forEach { put(it, code) }
     }
     add("AR", "ara", "arabic", "العربية")
     add("BN", "ben", "bengali", "bangla")
+    add("BG", "bul", "bulgarian")
+    add("CS", "ces", "cze", "cz", "czech")
+    add("DA", "dan", "danish")
     add("DE", "deu", "ger", "german", "deutsch")
     add("EL", "ell", "gre", "greek")
     add("EN", "eng", "english")
     add("ES", "spa", "spanish", "español", "latino", "castellano")
     add("FA", "fas", "per", "persian", "farsi")
-    add("FR", "fra", "fre", "french", "français", "vf", "vostfr")
+    add("FI", "fin", "finnish")
+    add("FR", "fra", "fre", "french", "français", "truefrench", "vf", "vff", "vfq", "vostfr")
     add("GU", "guj", "gujarati")
     add("HE", "heb", "hebrew")
     add("HI", "hin", "hindi")
+    add("HR", "hrv", "croatian")
+    add("HU", "hun", "hungarian")
     add("ID", "ind", "indonesian", "indonesia")
     add("IT", "ita", "italian", "italiano")
-    add("JA", "jpn", "jp", "japanese")
+    add("JA", "jpn", "jap", "jp", "japanese")
     add("KN", "kan", "kannada")
     add("KO", "kor", "kr", "korean")
     add("ML", "mal", "malayalam")
     add("MR", "mar", "marathi")
     add("MS", "msa", "may", "malay")
     add("NL", "nld", "dut", "dutch")
+    put("norwegian", "NO") // not "no", which is also a word
     add("PA", "pan", "punjabi")
     add("PL", "pol", "polish")
     add("PT", "por", "portuguese", "português")
     add("RO", "ron", "rum", "romanian")
     add("RU", "rus", "russian")
+    add("SK", "slk", "slovak")
+    add("SR", "srp", "serbian")
     add("SV", "swe", "swedish")
     add("TA", "tam", "tamil")
     add("TE", "tel", "telugu")

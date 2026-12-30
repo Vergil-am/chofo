@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -69,12 +70,17 @@ import androidx.compose.ui.unit.dp
 import dev.dogetime.core.CapturedStream
 import dev.dogetime.core.rememberViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val CONTROLS_HIDE_DELAY_MS = 3_500L
 private const val FEEDBACK_DURATION_MS = 700L
 internal const val DOUBLE_TAP_SEEK_MS = 10_000L
 private const val KEY_SEEK_MS = 5_000L
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
+private const val TRACKS_WAIT_MS = 1_500L
+
 /** Builds the [PlayerViewModel] for a [PlaybackSource]. Provided by the app's container. */
 typealias PlayerViewModelFactory = (PlaybackSource) -> PlayerViewModel
 
@@ -87,6 +93,12 @@ class PlayerSidePanel(
     val icon: ImageVector,
     val content: @Composable (onClose: () -> Unit) -> Unit,
 )
+
+/**
+ * Tells whoever opened a stream whether it starts: [onFailed] when it can't be played or hasn't
+ * begun after [timeoutMs], else [onStarted].
+ */
+class StartWatch(val timeoutMs: Long, val onStarted: () -> Unit, val onFailed: () -> Unit)
 
 /**
  * Full-screen player for [source] with auto-hiding controls: a top bar (back, title, speed,
@@ -105,6 +117,7 @@ fun VideoPlayerScreen(
     modifier: Modifier = Modifier,
     status: (@Composable () -> Unit)? = null,
     sidePanels: List<PlayerSidePanel> = emptyList(),
+    startWatch: StartWatch? = null,
 ) {
     // Sources are data classes, so an equal source on recomposition keeps the same ViewModel.
     val viewModel = rememberViewModel(source) { createViewModel(source) }
@@ -139,6 +152,7 @@ fun VideoPlayerScreen(
             modifier = modifier,
             status = status,
             sidePanels = sidePanels,
+            startWatch = startWatch,
         )
     }
 }
@@ -158,8 +172,23 @@ private fun PlayerContent(
     modifier: Modifier,
     status: (@Composable () -> Unit)?,
     sidePanels: List<PlayerSidePanel>,
+    startWatch: StartWatch?,
 ) {
     val controller = rememberVideoPlayerController(stream, title)
+    LaunchedEffect(controller) {
+        val watch = startWatch ?: return@LaunchedEffect
+        val started = withTimeoutOrNull(watch.timeoutMs) {
+            snapshotFlow {
+                when {
+                    // Android's player reports a stream it can't open as one that ended at once.
+                    controller.error != null || (controller.isEnded && controller.durationMs <= 0) -> false
+                    !controller.isBuffering -> true
+                    else -> null
+                }
+            }.filterNotNull().first()
+        }
+        if (started == true) watch.onStarted() else watch.onFailed()
+    }
     val fullscreen = rememberFullscreenController()
     var fit by remember { mutableStateOf(VideoFit.Fit) }
 
@@ -205,6 +234,24 @@ private fun PlayerContent(
                 feedback = Feedback(subtitleFile.language, Alignment.Center, (feedback?.id ?: 0) + 1)
             }
         }
+    }
+
+    // Turn on subtitles in the preferred language: the video's own, else the first one found online.
+    LaunchedEffect(isReady) {
+        if (!isReady) return@LaunchedEffect
+        val language = viewModel.preferredSubtitleLanguage() ?: return@LaunchedEffect
+        // The tracks may be listed a moment after the duration is known.
+        withTimeoutOrNull(TRACKS_WAIT_MS) { snapshotFlow { controller.subtitleTracks }.first { it.isNotEmpty() } }
+        if (!viewModel.mayChooseSubtitles) return@LaunchedEffect
+        val track = controller.subtitleTracks.inLanguage(language)
+        if (track != null) {
+            if (track != controller.selectedSubtitleTrack) controller.selectSubtitleTrack(track)
+            return@LaunchedEffect
+        }
+        val before = controller.selectedSubtitleTrack
+        val found = viewModel.findSubtitle(language) ?: return@LaunchedEffect
+        // Unless the user chose meanwhile.
+        if (viewModel.mayChooseSubtitles && controller.selectedSubtitleTrack == before) viewModel.pickSubtitle(found)
     }
 
     // Resume from the saved position once the duration is known.
@@ -305,8 +352,9 @@ private fun PlayerContent(
         if (isTv) focusOnShow = playRequester
         showControls()
     }
-    // Back closes a side panel, then the controls, then the player.
-    PlatformBackHandler(enabled = isTv && controlsVisible && !panelOpen && !menuOpen) { controlsVisible = false }
+    // Back closes a side panel, then the controls, then the player. Not before the video starts: a loading
+    // screen may cover the controls.
+    PlatformBackHandler(enabled = isTv && controlsVisible && !panelOpen && !menuOpen && startWatch == null) { controlsVisible = false }
     PlatformBackHandler(enabled = panelOpen) { closePanel() }
 
     Box(

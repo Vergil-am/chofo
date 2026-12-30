@@ -70,8 +70,17 @@ internal fun isNamedForEpisode(release: String, episode: Int): Boolean {
         .containsMatchIn(release)
 }
 
-/** Best rating first; within one, most seeders first (no count last). Unrated ones go with [StreamRating.MayBuffer]. */
-internal fun List<TorrentOption>.bestFirst(rate: (TorrentOption) -> StreamRating?): List<TorrentOption> =
+/**
+ * Best rating first; within one, most seeders first (no count last). Unrated ones go with [StreamRating.MayBuffer].
+ * With a [language] chosen, the streams in it go before the rest, then the ones that don't say; but what
+ * won't play stays at the end.
+ */
+internal fun List<TorrentOption>.bestFirst(language: SubtitleLanguage? = null, rate: (TorrentOption) -> StreamRating?): List<TorrentOption> =
     map { it to (rate(it) ?: StreamRating.MayBuffer) }
-        .sortedWith(compareBy<Pair<TorrentOption, StreamRating>> { it.second }.thenByDescending { it.first.seeders ?: -1 })
+        .sortedWith(
+            compareBy<Pair<TorrentOption, StreamRating>> { it.second >= StreamRating.TooHeavy }
+                .thenBy { it.first.languageMatch(language) }
+                .thenBy { it.second }
+                .thenByDescending { it.first.seeders ?: -1 },
+        )
         .map { it.first }

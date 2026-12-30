@@ -38,6 +38,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import dev.dogetime.data.LinkTest
+import dev.dogetime.plugins.SiteCheckAnswer
+import dev.dogetime.plugins.SiteChecks
+import dev.dogetime.plugins.SiteClearance
+import dev.dogetime.ui.sitecheck.SiteAccess
+import dev.dogetime.ui.sitecheck.SiteCheckPrompt
+import dev.dogetime.ui.watch.AutoPlaySetup
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -86,22 +95,42 @@ class PluginWatchTest {
                              {"file":"https://cdn.vidsite.example.com/550/720.mp4?t=$token","label":"HD"}]}""",
                         headers = headersOf("Content-Type", "application/json"),
                     ) }
+                    "https://guarded.example.org/manifest.json" -> respond(
+                        """{"name":"Guarded","version":"1.0.0","scrapers":[
+                           {"id":"open","name":"OpenSite","version":"1.0.0","filename":"open.js","supportedTypes":["movie"],"enabled":true},
+                           {"id":"guarded","name":"GuardedSite","version":"1.0.0","filename":"guarded.js","supportedTypes":["movie"],"enabled":true}]}""",
+                    )
+                    "https://guarded.example.org/open.js" -> respond(
+                        "module.exports = { getStreams: async () => [{ name: 'Open', url: 'https://cdn.example.com/open.mp4', quality: '1080p' }] };",
+                    )
+                    "https://guarded.example.org/guarded.js" -> respond(
+                        "module.exports = { getStreams: async () => { const r = await fetch('https://site.example.net/'); " +
+                            "return r.ok ? [{ name: 'Guarded', url: 'https://cdn.example.com/guarded.mp4', quality: '1080p' }] : []; } };",
+                    )
+                    "https://site.example.net/" ->
+                        if ("cf_clearance=yes" in request.headers["Cookie"].orEmpty()) respond("film")
+                        else respond("Just a moment...", HttpStatusCode.Forbidden, headersOf("cf-mitigated", "challenge"))
                     else -> respond("missing $url", HttpStatusCode.NotFound)
                 }
             }
         }
     }
 
+    private var webViews = true
+    private val prompt = SiteCheckPrompt(canTryUnseen = { webViews }, unseenMs = 300)
+    private val checks = SiteChecks(PreferencePluginStorage(db.preferenceDao()), prompter = prompt)
+    private val passed = SiteCheckAnswer.Passed(SiteClearance(mapOf("cf_clearance" to "yes"), "Browser"))
+
     private val plugins = PluginManager(
         client,
         PreferencePluginStorage(db.preferenceDao()),
-        createPluginEngine(client, PluginEnvironment()),
+        createPluginEngine(client, PluginEnvironment(siteChecks = checks)),
         scope,
     )
     private val viewModels = mutableListOf<WatchViewModel>()
     private val subtitles = SubtitleDownloader(OpenSubtitlesApi(client), SubdlApi(client), YtsSubsApi(client), StremioSubtitlesApi(client))
 
-    private fun watch(resume: Boolean = false) = WatchViewModel(
+    private fun watch(resume: Boolean = false, autoPlay: AutoPlaySetup? = null) = WatchViewModel(
         target = target,
         title = "Fight Club",
         mediaItem = movie,
@@ -115,6 +144,8 @@ class PluginWatchTest {
         watchHistory = history,
         resumeLastStream = resume,
         plugins = PluginStreams(plugins),
+        autoPlay = autoPlay,
+        siteAccess = SiteAccess(checks, prompt),
     ).also { viewModels += it }
 
     private suspend fun WatchViewModel.until(predicate: (WatchUiState) -> Boolean): WatchUiState =
@@ -180,6 +211,92 @@ class PluginWatchTest {
         vm.selectProvider(provider)
         val error = assertIs<UiState.Error>(vm.until { it.provider?.id == provider.id && it.torrents !is UiState.Loading }.torrents)
         assertTrue("site changed" in error.message, error.message)
+    }
+
+    private fun WatchUiState.names() = (torrents as? UiState.Success)?.data.orEmpty().map { it.addonName }
+
+    @Test
+    fun aSiteIsUnlockedFromTheListAndItsStreamsJoin() = runBlocking {
+        plugins.addRepository("https://guarded.example.org/manifest.json")
+        val vm = watch()
+        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last()
+        vm.selectProvider(provider)
+        // The hidden page didn't get through in time: the list is done without it, and names the site.
+        val blocked = vm.until { it.blockedSites.isNotEmpty() && it.provider?.id == provider.id && it.torrents is UiState.Success && !it.torrentsLoadingMore }
+        assertEquals(listOf("OpenSite"), blocked.names())
+        assertEquals("site.example.net", blocked.blockedSites.single().site)
+        assertEquals(null, prompt.current.value, "nothing is shown unasked")
+
+        vm.unlockSite(blocked.blockedSites.single())
+        withTimeout(5_000) { prompt.current.first { it != null } }!!.answer(passed)
+        val done = vm.until { it.blockedSites.isEmpty() && "GuardedSite" in it.names() && !it.torrentsLoadingMore }
+        assertEquals(setOf<String?>("OpenSite", "GuardedSite"), done.names().toSet())
+        assertEquals(2, done.names().size)
+    }
+
+    @Test
+    fun theLaunchCheckWarnsAboutPluginsThatNeedTheUser() = runBlocking {
+        webViews = false
+        plugins.addRepository("https://guarded.example.org/manifest.json")
+        PluginLaunchCheck(plugins, checks.blocked, metered = { true }).run { run(); assertTrue(warnings.first().isEmpty()) }
+        assertTrue(checks.blocked.first().isEmpty(), "nothing is tried on mobile data")
+
+        val check = PluginLaunchCheck(plugins, checks.blocked, metered = { false })
+        withTimeout(20_000) { check.run() }
+        val warning = check.warnings.first().single()
+        assertEquals("site.example.net", warning.site.site)
+        assertEquals(listOf("GuardedSite"), warning.plugins.values.toList())
+        assertEquals(null, prompt.current.value, "nothing opens unasked")
+
+        // Each way out takes the warning away.
+        check.turnOff(warning)
+        assertTrue(check.warnings.first().isEmpty())
+        assertEquals(listOf("OpenSite"), plugins.state.value.activeScrapers.filter { "guarded" in it.repositoryUrl }.map { it.name })
+        plugins.setScraperEnabled(warning.plugins.keys.single(), true)
+        assertEquals(1, check.warnings.first().size)
+        checks.accept(warning.site.url, passed.clearance)
+        assertTrue(check.warnings.first().isEmpty())
+    }
+
+    @Test
+    fun dismissedWarningsStayAwayAndPluginsAreTriedOnce() = runBlocking {
+        webViews = false
+        plugins.addRepository("https://guarded.example.org/manifest.json")
+        val check = PluginLaunchCheck(plugins, checks.blocked, metered = { false })
+        withTimeout(20_000) { check.run() }
+        assertEquals(1, check.warnings.first().size)
+        check.dismiss()
+        withTimeout(20_000) { check.run() } // back from watching something
+        assertTrue(check.warnings.first().isEmpty())
+    }
+
+    @Test
+    fun aSiteThatLetsTheHiddenPageInNeedsNobody() = runBlocking {
+        plugins.addRepository("https://guarded.example.org/manifest.json")
+        val vm = watch()
+        launch { withTimeout(10_000) { prompt.unseen.first { it.isNotEmpty() } }.single().answer(passed) }
+        vm.selectProvider(vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last())
+        val done = vm.until { "GuardedSite" in it.names() }
+        assertTrue(done.blockedSites.isEmpty())
+        withTimeout(2_000) { prompt.unseen.first { it.isEmpty() } }
+        Unit
+    }
+
+    @Test
+    fun autoplayTriesAgainAfterAnUnlock() = runBlocking {
+        webViews = false
+        plugins.addRepository("https://guarded.example.org/manifest.json")
+        val setup = AutoPlaySetup(flowOf(true), flowOf(1080), 1080, { if ("guarded" in it.directUrl.orEmpty()) LinkTest(9, streamBytesPerSecond = 1) else null })
+        val vm = watch(autoPlay = setup)
+        val gaveUp = withTimeout(20_000) { vm.state.first { it.step == WatchStep.Torrents && it.blockedSites.isNotEmpty() } }
+        vm.unlockSite(gaveUp.blockedSites.single())
+        withTimeout(5_000) { prompt.current.first { it != null } }!!.answer(passed)
+        val step = withTimeout(20_000) { vm.state.first { it.step is WatchStep.Torrent } }.step as WatchStep.Torrent
+        assertEquals("https://cdn.example.com/guarded.mp4", step.pick.directUrl)
+        // While it plays, no page is opened behind it.
+        webViews = true
+        delay(100)
+        assertEquals(SiteCheckAnswer.Skipped(askAgain = true), prompt.ask("https://another.example.net/"))
     }
 
     @Test

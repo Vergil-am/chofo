@@ -23,11 +23,39 @@ data class TorrentOption(
     val headers: Map<String, String> = emptyMap(),
     /** See `CapturedStream.hidesSeeking`. */
     val hidesSeeking: Boolean = false,
-    /** Short label of its languages, "AR" or "EN, HI": the stream's own, or else all its plugin's. */
-    val language: String? = null,
+    /** Codes of its languages, "AR" or "EN" and "HI": the stream's own, or else all its plugin's. Also "Dual" and "Multi". */
+    val languages: List<String> = emptyList(),
 ) {
     /** A torrent, as opposed to a direct link: only these can be downloaded. */
     val isTorrent: Boolean get() = directUrl == null
+}
+
+private const val MAX_LANGUAGES_SHOWN = 3
+
+/** A stream has several audio languages, without saying which. */
+internal const val MULTI = "Multi"
+internal const val DUAL = "Dual"
+
+/** The label for language codes, such as "EN, HI, TA +2", or null for none. [first] is put first, so it's never in the "+2". */
+fun languageLabel(codes: List<String>, first: SubtitleLanguage? = null): String? {
+    if (codes.isEmpty()) return null
+    val ordered = codes.sortedByDescending { first != null && it == first.label }
+    val more = ordered.size - MAX_LANGUAGES_SHOWN
+    return ordered.take(MAX_LANGUAGES_SHOWN).joinToString(", ") + if (more > 0) " +$more" else ""
+}
+
+/** The language as streams' labels write it. */
+private val SubtitleLanguage.label: String get() = code.uppercase()
+
+/** How a stream's languages compare to the one the user chose. Best first. */
+enum class LanguageMatch { Same, Unknown, Other }
+
+/** Compares with [chosen]. Without a choice, every stream is as good. */
+fun TorrentOption.languageMatch(chosen: SubtitleLanguage?): LanguageMatch = when {
+    chosen == null || chosen.label in languages -> LanguageMatch.Same
+    // "Dual, EN": the other one isn't said.
+    languages.isEmpty() || MULTI in languages || DUAL in languages -> LanguageMatch.Unknown
+    else -> LanguageMatch.Other
 }
 
 /** Extracts the infoHash hex string from a magnet URI. */

@@ -1,5 +1,7 @@
 package dev.dogetime.data.plugins
 
+import dev.dogetime.data.streamLanguages
+import dev.dogetime.data.torrentLanguages
 import dev.dogetime.data.StreamPart
 import dev.dogetime.data.addons.StreamAddon
 import dev.dogetime.data.mergedStreams
@@ -127,7 +129,9 @@ internal fun PluginStream.toOption(pluginName: String, pluginLanguages: List<Str
         directUrl = if (magnet == null) url else null,
         headers = if (magnet == null) headers else emptyMap(),
         hidesSeeking = magnet == null && hidesSeeking,
-        language = languageLabel(language, pluginLanguages),
+        // A torrent's name often tells, where the plugin's languages are only what it may have.
+        languages = (if (magnet != null && language.isNullOrBlank()) torrentLanguages(listOfNotNull(name, title)) else emptyList())
+            .ifEmpty { streamLanguages(language, pluginLanguages) },
     )
 }
 

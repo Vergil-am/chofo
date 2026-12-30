@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.ButtonDefaults
 import dev.dogetime.domain.RememberedStream
+import dev.dogetime.plugins.BlockedSite
+import dev.dogetime.ui.sitecheck.BlockedSitesRow
 import dev.dogetime.Mocha
 import androidx.compose.ui.text.font.FontWeight
 import dev.dogetime.ui.components.GlassIconButton
@@ -18,6 +20,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,7 +55,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dogetime.core.UiState
 import dev.dogetime.data.addons.StreamAddon
+import dev.dogetime.domain.LanguageMatch
 import dev.dogetime.domain.StreamRating
+import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.languageLabel
+import dev.dogetime.domain.languageMatch
 import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.bestFirst
@@ -107,6 +114,10 @@ internal fun TorrentPicker(
     loadingMore: Boolean = false,
     /** How well a stream should play on this connection, or null if that can't be told. */
     rate: (TorrentOption) -> StreamRating? = { null },
+    /** The user's language: streams in it are listed first. */
+    language: SubtitleLanguage? = null,
+    blockedSites: List<BlockedSite> = emptyList(),
+    onUnlockSite: (BlockedSite) -> Unit = {},
 ) {
     var group by remember(provider) { mutableStateOf(QualityGroup.FullHd) }
     // Read once: streams bigger than this can't be played from start to end on this device.
@@ -119,6 +130,7 @@ internal fun TorrentPicker(
             Column(Modifier.fillMaxSize()) {
                 if (remembered != null) ContinueRow(remembered, isResuming, onResume)
                 ProviderChips(addons = addons, selected = provider, onSelect = onSelectProvider)
+                BlockedSitesRow(blockedSites, onUnlockSite)
                 when (val state = torrents) {
                     UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
@@ -127,7 +139,7 @@ internal fun TorrentPicker(
                     is UiState.Success -> if (state.data.isEmpty()) {
                         Message("No streams found on $providerName for this title.", onRetry = onRetry)
                     } else {
-                        val shown = remember(state.data, group, rate) { state.data.filter { it.group == group }.bestFirst(rate) }
+                        val shown = remember(state.data, group, rate, language) { state.data.filter { it.group == group }.bestFirst(language, rate) }
                         QualityChips(selected = group, onSelect = { group = it })
                         if (shown.isEmpty() && !loadingMore) {
                             Text(
@@ -151,6 +163,7 @@ internal fun TorrentPicker(
                                     showSource = mixed,
                                     freeSpace = freeSpace,
                                     rating = rate(option),
+                                    language = language,
                                     // TV: the remote starts on the best stream, unless there's one to resume.
                                     modifier = if (remembered == null && option === shown.first()) Modifier.initialFocus() else Modifier,
                                     onClick = { onPick(option) },
@@ -244,6 +257,8 @@ internal fun TorrentRow(
     showSource: Boolean = false,
     /** How well it should play on this connection, shown as a label. */
     rating: StreamRating? = null,
+    /** The user's language: only labels with it are filled in. Without one, they all are. */
+    language: SubtitleLanguage? = null,
 ) {
     val tooBig = freeSpace != null && option.isTorrent &&
         (option.size?.let(::parseSizeBytes) ?: 0L) > freeSpace
@@ -257,7 +272,12 @@ internal fun TorrentRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // On a phone, the labels can fill the line: the seeders and size then go below them.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = option.quality,
                     style = MaterialTheme.typography.labelMedium,
@@ -268,16 +288,18 @@ internal fun TorrentRow(
                         .background(if (option.group == QualityGroup.UltraHd) Mocha.Peach else Mocha.Text)
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 )
-                option.language?.let {
+                languageLabel(option.languages, first = language)?.let {
+                    val color = MaterialTheme.colorScheme.secondary
+                    val isMatch = option.languageMatch(language) == LanguageMatch.Same
                     Text(
                         text = it,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Mocha.Crust,
+                        color = if (isMatch) Mocha.Crust else color,
                         maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(MaterialTheme.colorScheme.secondary)
+                            .background(if (isMatch) color else color.copy(alpha = 0.16f))
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }

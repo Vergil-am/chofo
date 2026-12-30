@@ -4,11 +4,9 @@ import dev.dogetime.core.ViewModel
 import dev.dogetime.plugins.PluginException
 import dev.dogetime.plugins.PluginManager
 import dev.dogetime.plugins.PluginRepository
-import dev.dogetime.plugins.PluginRequest
 import dev.dogetime.plugins.PluginScraper
 import dev.dogetime.plugins.PluginsState
-import dev.dogetime.plugins.TYPE_MOVIE
-import dev.dogetime.plugins.TYPE_TV
+import dev.dogetime.plugins.sampleRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -116,14 +114,7 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
         if (_ui.value.tests.containsKey(scraper.key) && _ui.value.tests[scraper.key] == null) return
         _ui.update { it.copy(tests = it.tests + (scraper.key to null)) }
         scope.launch {
-            // Fight Club for movies; Breaking Bad's first episode for shows; Hayase extensions search
-            // anime, so Frieren's first episode (Kitsu 46474).
-            val request = when {
-                scraper.isHayase -> PluginRequest("46474", TYPE_TV, 1, 1, kitsuId = "46474")
-                scraper.supports(TYPE_MOVIE) -> PluginRequest("550", TYPE_MOVIE)
-                else -> PluginRequest("1396", TYPE_TV, 1, 1)
-            }
-            val result = attempt { manager.streams(scraper.key, request) }
+            val result = attempt { manager.streams(scraper.key, scraper.sampleRequest()) }
             val text = result.fold(
                 onSuccess = { streams -> if (streams.isEmpty()) "No streams found" else "${streams.size} stream${if (streams.size == 1) "" else "s"} found" },
                 onFailure = { it.message ?: "Failed" },

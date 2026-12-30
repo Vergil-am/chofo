@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -39,12 +40,20 @@ import dev.dogetime.domain.WatchTarget
 import dev.dogetime.ui.player.PlaybackSource
 import dev.dogetime.ui.player.PlayerSidePanel
 import dev.dogetime.ui.player.PlayerViewModelFactory
+import dev.dogetime.ui.player.StartWatch
 import dev.dogetime.ui.player.VideoPlayerScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val MESSAGE_DURATION_MS = 4_000L
+
+/** How long a stream opened by itself gets before the next one is tried. */
+private const val LINK_START_MS = 20_000L
+private const val TORRENT_START_MS = 45_000L
+private const val TORRENT_OPEN_MS = 20_000L
+private const val TORRENT_STALL_MS = 25_000L
 
 /**
  * A stream to play: a torrent's magnet link and which of its files to play (see [Torrents.open]),
@@ -82,6 +91,7 @@ internal fun TorrentPick.isSameStream(option: TorrentOption): Boolean {
  * the app's player from a local server. Leaving the screen stops the download and deletes it.
  * With a [bufferSeconds] above 0, that much of the video is downloaded before the player opens,
  * sized from the file's size over [runtimeMinutes] (a typical runtime when it's unknown).
+ * With [onFailed], a stream that doesn't get going is reported there soon, and [onStarted] says it did.
  */
 @Composable
 internal fun MagnetPlayer(
@@ -98,6 +108,10 @@ internal fun MagnetPlayer(
     runtimeMinutes: Int? = null,
     logoUrl: String? = null,
     sidePanels: List<PlayerSidePanel> = emptyList(),
+    onStarted: () -> Unit = {},
+    onFailed: (() -> Unit)? = null,
+    /** How much of the wait before the player opens is done, 0 to 1. */
+    onBuffering: (Float) -> Unit = {},
 ) {
     // A direct link needs no torrent: play it straight away.
     val direct = pick.directUrl
@@ -112,6 +126,7 @@ internal fun MagnetPlayer(
             createPlayerViewModel = createPlayerViewModel,
             modifier = modifier,
             sidePanels = sidePanels,
+            startWatch = onFailed?.let { StartWatch(LINK_START_MS, onStarted, it) },
         )
         return
     }
@@ -142,6 +157,12 @@ internal fun MagnetPlayer(
         }
     }
     val opened = torrent
+    if (onFailed != null && opened == null) {
+        LaunchedEffect(Unit) {
+            withTimeoutOrNull(TORRENT_OPEN_MS) { snapshotFlow { error }.first { it != null } }
+            onFailed()
+        }
+    }
     DisposableEffect(opened) {
         onDispose { opened?.close() }
     }
@@ -167,7 +188,19 @@ internal fun MagnetPlayer(
                 buffered = true
             }
         }
+        if (onFailed != null && !buffered) {
+            LaunchedEffect(opened) {
+                var before = -1L
+                while (opened.progress.value.bufferedBytes > before) {
+                    before = opened.progress.value.bufferedBytes
+                    delay(TORRENT_STALL_MS)
+                }
+                onFailed()
+            }
+        }
         if (!buffered) {
+            val wanted = bufferTarget(bufferSeconds, minutes, live.size)
+            LaunchedEffect(live.bufferedBytes, wanted) { onBuffering((live.bufferedBytes.toFloat() / wanted).coerceIn(0f, 1f)) }
             Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (backdropUrl != null) BlurredBackdrop(backdropUrl, Modifier.fillMaxSize())
                 WatchPage(title = title, pageShown = false, onBack = onBack, onChangeSource = onChangeSource) {
@@ -193,6 +226,7 @@ internal fun MagnetPlayer(
                 },
                 status = { TorrentStatsChip(live) },
                 sidePanels = sidePanels,
+                startWatch = onFailed?.let { StartWatch(TORRENT_START_MS, onStarted, it) },
             )
             message?.let { MessageChip(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)) }
         }
@@ -241,6 +275,7 @@ private fun DirectStreamPlayer(
     createPlayerViewModel: PlayerViewModelFactory,
     modifier: Modifier,
     sidePanels: List<PlayerSidePanel>,
+    startWatch: StartWatch?,
 ) {
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(message) {
@@ -258,6 +293,7 @@ private fun DirectStreamPlayer(
                 { message = ExternalPlayer.play(stream, title) ?: "Opening in $it…" }
             },
             sidePanels = sidePanels,
+            startWatch = startWatch,
         )
         message?.let { MessageChip(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)) }
     }

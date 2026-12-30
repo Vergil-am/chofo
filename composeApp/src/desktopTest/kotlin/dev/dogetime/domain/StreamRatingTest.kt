@@ -83,4 +83,19 @@ class StreamRatingTest {
         // Without a known speed: by seeders, but for the ones with too few.
         assertEquals(listOf(heavy, unknown, many, some, few, dead), all.bestFirst { rate(it, null) })
     }
+
+    @Test
+    fun theChosenLanguageFirstThenTheUnlabelled() {
+        fun option(name: String, seeders: Int, vararg languages: String) = torrent("8 GB", seeders, name).copy(languages = languages.toList())
+        val english = option("english", 100, "EN")
+        val plain = option("plain", 60)
+        val dual = option("dual", 50, "Dual", "EN")
+        val arabic = option("arabic", 40, "EN", "FR", "ES", "AR")
+        val slowArabic = option("slow arabic", 1, "AR")
+        val deadArabic = option("dead arabic", 0, "AR")
+        val all = listOf(deadArabic, english, plain, slowArabic, dual, arabic)
+        assertEquals(listOf(arabic, slowArabic, plain, dual, english, deadArabic), all.bestFirst(SubtitleLanguage.Arabic) { rate(it, mbit(20)) })
+        // None chosen: by how well they play, as before.
+        assertEquals(listOf(english, plain, dual, arabic, slowArabic, deadArabic), all.bestFirst { rate(it, mbit(20)) })
+    }
 }

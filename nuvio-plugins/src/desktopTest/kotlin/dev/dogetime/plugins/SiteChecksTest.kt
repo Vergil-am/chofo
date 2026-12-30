@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -131,11 +132,45 @@ class SiteChecksTest {
         assertEquals(1, asked.size)
         engine.run(fetching("https://old.example.com/")) // another site is
         assertEquals(2, asked.size)
-        answer = { SiteCheckAnswer.Skipped(all = true) }
-        val other = engine()
-        other.run(fetching("https://guarded.example.com/"))
-        other.run(fetching("https://old.example.com/"))
-        assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun aSiteThatNeedsTheUserIsListedUntilTheyUnlockIt() = runBlocking {
+        answer = { SiteCheckAnswer.Skipped() }
+        val checks = checks()
+        val engine = engine(checks)
+        val code = fetching("https://www.guarded.example.com/film")
+        suspend fun run() = engine.getStreams(scraper, code, movie).single().name
+        assertEquals("Just a moment...", run()) // the plugin goes on without
+        val site = checks.blocked.first().single()
+        assertEquals("guarded.example.com" to "https://www.guarded.example.com/film", site.site to site.url)
+        delay(5)
+        run()
+        assertTrue(checks.blocked.first().single().metAt > site.metAt)
+        checks.accept(site.url, passed("good").clearance)
+        assertEquals(emptyList(), checks.blocked.first())
+        assertEquals(setOf("guarded.example.com"), checks.unlocked.first())
+        assertEquals("let in", run())
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aSiteNotReallyTriedIsTriedAgain() {
+        answer = { SiteCheckAnswer.Skipped(askAgain = true) }
+        val engine = engine()
+        engine.run(fetching("https://guarded.example.com/"))
+        answer = { passed("good") }
+        assertEquals("let in", engine.run(fetching("https://guarded.example.com/")).single().name)
+    }
+
+    @Test
+    fun oneSiteDoesNotWaitForAnother() = runBlocking {
+        answer = { if ("old" in it) awaitCancellation() else passed("good") }
+        val engine = engine()
+        val stuck = launch { engine.getStreams(scraper, fetching("https://old.example.com/"), movie) }
+        withTimeout(5_000) { while (asked.isEmpty()) delay(10) }
+        assertEquals("let in", withTimeout(5_000) { engine.getStreams(scraper, fetching("https://guarded.example.com/"), movie) }.single().name)
+        stuck.cancel()
     }
 
     @Test

@@ -114,6 +114,7 @@ private fun TorrentioStream.toDomain(addonName: String): TorrentOption? {
         fileIndex = fileIdx,
         fileName = fileName,
         addonName = addonName,
+        languages = torrentLanguages(lines + listOfNotNull(fileName)),
     )
 }
 
@@ -138,6 +139,7 @@ private fun TorrentioStream.directOption(link: String, addonName: String): Torre
         addonName = addonName,
         directUrl = link,
         headers = behaviorHints?.proxyHeaders?.request.orEmpty(),
+        languages = torrentLanguages(lines + listOfNotNull(fileName)),
     )
 }
 

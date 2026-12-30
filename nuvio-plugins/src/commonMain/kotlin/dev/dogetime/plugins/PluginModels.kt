@@ -57,6 +57,16 @@ data class PluginScraper(
     }
 }
 
+/**
+ * A well-known title to try this plugin with: Fight Club for movies, Breaking Bad's first episode for shows, and
+ * Frieren's first episode (Kitsu 46474) for Hayase extensions, which search anime.
+ */
+fun PluginScraper.sampleRequest(): PluginRequest = when {
+    isHayase -> PluginRequest("46474", TYPE_TV, 1, 1, kitsuId = "46474")
+    supports(TYPE_MOVIE) -> PluginRequest("550", TYPE_MOVIE)
+    else -> PluginRequest("1396", TYPE_TV, 1, 1)
+}
+
 /** Everything the user set up, saved as one JSON value. */
 @Serializable
 data class PluginsState(

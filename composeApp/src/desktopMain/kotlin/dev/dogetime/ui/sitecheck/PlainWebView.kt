@@ -3,7 +3,10 @@ package dev.dogetime.ui.sitecheck
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.unit.dp
 import com.multiplatform.webview.web.WebContent
 import com.multiplatform.webview.web.WebView
 import com.multiplatform.webview.web.WebViewNavigator
@@ -19,7 +22,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
 
 @Composable
-internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigator, modifier: Modifier) {
+internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigator, hidden: Boolean, modifier: Modifier) {
     // The library leaves the browser running when the WebView goes away, as in PlayerWebView.
     val url = (state.content as WebContent.Url).url
     val browser = remember { arrayOfNulls<KCEFBrowser>(1) }
@@ -35,6 +38,9 @@ internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigato
         factory = { param -> param.client.createBrowser(url, param.rendering, param.transparent) },
     )
 }
+
+/** The browser draws its own window, which can't be covered: it's shrunk to a dot, as in the player's page. */
+internal actual val HiddenPageModifier: Modifier = Modifier.size(1.dp).alpha(0f)
 
 /** Asked from Chromium's developer tools: JCEF's own cookie manager leaves partitioned cookies out. */
 internal actual suspend fun pageCookies(state: WebViewState, url: String): Map<String, String> {

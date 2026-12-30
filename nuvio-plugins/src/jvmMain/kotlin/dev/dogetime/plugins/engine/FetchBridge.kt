@@ -41,6 +41,8 @@ internal class FetchBridge(
     private val client: HttpClient,
     private val siteChecks: SiteChecks? = null,
     private val clock: PausableClock = PausableClock(),
+    /** The key of the plugin it's for. */
+    private val plugin: String? = null,
 ) {
 
     /** Bodies kept for `arrayBuffer()`, which asks for them by id. Lives as long as one plugin run. */
@@ -99,7 +101,7 @@ internal class FetchBridge(
         val response = send(url, method, headers, known, bodyKind, body)
         if (siteChecks == null || !response.isCloudflareCheck()) return response
         val page = if (method == "GET") url else pageBehind(url, headers)
-        val clearance = clock.paused { siteChecks.pass(page, refused = known) } ?: return response
+        val clearance = clock.paused { siteChecks.pass(page, refused = known, plugin) } ?: return response
         val second = send(url, method, headers, clearance, bodyKind, body)
         if (second.isCloudflareCheck()) siteChecks.didNotHelp(url, clearance)
         return second

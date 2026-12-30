@@ -15,6 +15,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,9 +37,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val POLL_MS = 500L
 private const val COOKIES_TIMEOUT_MS = 3_000L
-
-/** Nobody is there to do it: the plugin goes on without. */
-private const val GIVE_UP_MS = 3 * 60_000L
 
 /**
  * A site's "are you human" page over the whole app, for the user to pass. It closes by itself once
@@ -59,8 +59,7 @@ fun SiteCheckScreen(request: SiteCheckPrompt.Request, modifier: Modifier = Modif
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ChoicePill("Skip this site", selected = false, onClick = { skip() })
-                    ChoicePill("Skip all for now", selected = false, onClick = { request.answer(SiteCheckAnswer.Skipped(all = true)) })
+                    ChoicePill("Not now", selected = false, onClick = { skip() })
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -70,13 +69,22 @@ fun SiteCheckScreen(request: SiteCheckPrompt.Request, modifier: Modifier = Modif
     }
 }
 
+/**
+ * The checks tried out of sight. Goes under the app's own content: on Android the pages are full size,
+ * only not drawn.
+ */
 @Composable
-private fun CheckPage(request: SiteCheckPrompt.Request) {
-    LaunchedEffect(request) {
-        delay(GIVE_UP_MS)
-        request.answer(SiteCheckAnswer.Skipped())
+fun BackgroundSiteChecks(prompt: SiteCheckPrompt) {
+    val requests by prompt.unseen.collectAsState()
+    requests.forEach { request ->
+        key(request) {
+            Box(HiddenPageModifier) { WebEngineGate { CheckPage(request, hidden = true) } }
+        }
     }
+}
 
+@Composable
+private fun CheckPage(request: SiteCheckPrompt.Request, hidden: Boolean = false) {
     val state = rememberWebViewState(request.url)
     val navigator = rememberWebViewNavigator()
     state.webSettings.apply {
@@ -84,7 +92,7 @@ private fun CheckPage(request: SiteCheckPrompt.Request) {
         androidWebSettings.domStorageEnabled = true
         desktopWebSettings.disablePopupWindows = true
     }
-    PlainWebView(state, navigator, Modifier.fillMaxSize())
+    PlainWebView(state, navigator, hidden, Modifier.fillMaxSize())
 
     LaunchedEffect(request) {
         while (true) {
@@ -123,9 +131,12 @@ internal const val PAGE_STATUS_JS =
 
 private fun hostOf(url: String): String = runCatching { Url(url).host.removePrefix("www.") }.getOrDefault("The site")
 
-/** A web view with nothing added to the page, unlike the player's. */
+/** A web view with nothing added to the page, unlike the player's. A [hidden] one takes no focus or touches. */
 @Composable
-internal expect fun PlainWebView(state: WebViewState, navigator: WebViewNavigator, modifier: Modifier)
+internal expect fun PlainWebView(state: WebViewState, navigator: WebViewNavigator, hidden: Boolean, modifier: Modifier)
+
+/** Keeps a page running without being seen. */
+internal expect val HiddenPageModifier: Modifier
 
 /**
  * Every cookie the page sends to [url], by name. Cloudflare's are "partitioned" (kept apart per

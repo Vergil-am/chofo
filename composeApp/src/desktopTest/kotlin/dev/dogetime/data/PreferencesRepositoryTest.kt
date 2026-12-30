@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import dev.dogetime.data.local.AppDatabase
 import dev.dogetime.data.local.PreferenceEntity
+import dev.dogetime.domain.SubtitleLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,5 +39,23 @@ class PreferencesRepositoryTest {
         assertEquals(15, preferences.observeTorrentBufferSeconds().first())
         db.preferenceDao().upsert(PreferenceEntity("torrent_buffer_seconds", "lots"))
         assertEquals(15, preferences.observeTorrentBufferSeconds().first())
+    }
+
+    @Test
+    fun streamPreferencesHaveDefaultsAndAreKept() = runBlocking {
+        assertEquals(true, preferences.observeAutoPlayEnabled().first())
+        assertEquals(1080, preferences.observePreferredQuality().first())
+        assertEquals(null, preferences.observeSubtitleLanguage().first())
+        preferences.setAutoPlayEnabled(false)
+        preferences.setPreferredQuality(720)
+        preferences.setSubtitleLanguage(SubtitleLanguage.Arabic)
+        withTimeout(5_000) {
+            preferences.observeAutoPlayEnabled().first { !it }
+            preferences.observePreferredQuality().first { it == 720 }
+            preferences.observeSubtitleLanguage().first { it == SubtitleLanguage.Arabic }
+        }
+        preferences.setSubtitleLanguage(null)
+        withTimeout(5_000) { preferences.observeSubtitleLanguage().first { it == null } }
+        Unit
     }
 }

@@ -2,6 +2,9 @@ package dev.dogetime.data
 
 import dev.dogetime.data.local.PreferenceDao
 import dev.dogetime.data.local.PreferenceEntity
+import dev.dogetime.domain.DEFAULT_PREFERRED_QUALITY
+import dev.dogetime.domain.PREFERRED_QUALITIES
+import dev.dogetime.domain.SubtitleLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +34,23 @@ class PreferencesRepository(
 
     fun setSpeedTestEnabled(enabled: Boolean) = save(KEY_SPEED_TEST, enabled.toString(), "the speed test setting")
 
+    /** Whether Play picks a stream by itself instead of listing them; on unless turned off. */
+    fun observeAutoPlayEnabled(): Flow<Boolean> = dao.observe(KEY_AUTO_PLAY).map { it != "false" }
+
+    fun setAutoPlayEnabled(enabled: Boolean) = save(KEY_AUTO_PLAY, enabled.toString(), "the autoplay setting")
+
+    /** The height of the quality autoplay looks for first, one of [PREFERRED_QUALITIES]. */
+    fun observePreferredQuality(): Flow<Int> = dao.observe(KEY_QUALITY).map {
+        it?.toIntOrNull()?.takeIf { height -> height in PREFERRED_QUALITIES } ?: DEFAULT_PREFERRED_QUALITY
+    }
+
+    fun setPreferredQuality(height: Int) = save(KEY_QUALITY, height.toString(), "the preferred quality")
+
+    /** The language subtitles are turned on in by themselves, or null to leave them alone. */
+    fun observeSubtitleLanguage(): Flow<SubtitleLanguage?> = dao.observe(KEY_SUBTITLE_LANGUAGE).map(SubtitleLanguage::ofCode)
+
+    fun setSubtitleLanguage(language: SubtitleLanguage?) = save(KEY_SUBTITLE_LANGUAGE, language?.code.orEmpty(), "the subtitle language")
+
     /** Runs on the app scope, so it finishes even if the screen closes. */
     private fun save(key: String, value: String, what: String) {
         appScope.launch {
@@ -49,6 +69,9 @@ class PreferencesRepository(
         // A new key: the old MB setting ("torrent_buffer_mb") doesn't carry over.
         private const val KEY_TORRENT_BUFFER = "torrent_buffer_seconds"
         private const val KEY_SPEED_TEST = "speed_test_enabled"
+        private const val KEY_AUTO_PLAY = "auto_play_enabled"
+        private const val KEY_QUALITY = "preferred_quality"
+        private const val KEY_SUBTITLE_LANGUAGE = "subtitle_language"
 
         const val DEFAULT_TORRENT_BUFFER_SECONDS = 15
 

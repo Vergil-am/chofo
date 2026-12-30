@@ -135,8 +135,16 @@ private val LOGO_MAX_HEIGHT = 140.dp
  * as [progress] goes from 0 to 1. The fill covers the logo's own bounds, not empty space around it.
  */
 @Composable
-internal fun FillingTitleLogo(logoUrl: String?, title: String, progress: Float, modifier: Modifier = Modifier) {
-    val fill by animateFloatAsState(progress.coerceIn(0f, 1f), animationSpec = tween(500), label = "logo fill")
+internal fun FillingTitleLogo(
+    logoUrl: String?,
+    title: String,
+    progress: Float,
+    modifier: Modifier = Modifier,
+    /** Moves smoothly between values. Off for a [progress] that already does. */
+    animated: Boolean = true,
+) {
+    val smooth by animateFloatAsState(progress.coerceIn(0f, 1f), animationSpec = tween(500), label = "logo fill")
+    val fill = if (animated) smooth else progress.coerceIn(0f, 1f)
     val grey = remember {
         Paint().apply {
             colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })

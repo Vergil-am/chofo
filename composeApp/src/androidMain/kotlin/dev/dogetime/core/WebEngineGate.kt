@@ -20,9 +20,7 @@ import dev.dogetime.AndroidApp
  */
 @Composable
 actual fun WebEngineGate(content: @Composable () -> Unit) {
-    val available = remember {
-        runCatching { WebViewCompat.getCurrentWebViewPackage(AndroidApp.context) != null }.getOrDefault(false)
-    }
+    val available = remember { canOpenWebViewsUnasked() }
     if (available) {
         content()
         return
@@ -35,3 +33,6 @@ actual fun WebEngineGate(content: @Composable () -> Unit) {
         )
     }
 }
+
+actual fun canOpenWebViewsUnasked(): Boolean =
+    runCatching { WebViewCompat.getCurrentWebViewPackage(AndroidApp.context) != null }.getOrDefault(false)

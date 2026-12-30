@@ -1,10 +1,17 @@
-package dev.dogetime.data.plugins
+package dev.dogetime.data
 
+import dev.dogetime.data.plugins.toOption
 import dev.dogetime.plugins.PluginStream
+import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.TorrentOption
+import dev.dogetime.domain.languageLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LanguageLabelTest {
+    private fun languageLabel(stream: String?, plugin: List<String>) = languageLabel(streamLanguages(stream, plugin))
+    private val TorrentOption.language get() = languageLabel(languages)
+
     @Test
     fun aStreamsOwnLanguageWinsOverItsPlugins() {
         assertEquals("HI", languageLabel("Hindi", listOf("en", "hi")))
@@ -33,5 +40,15 @@ class LanguageLabelTest {
         val stream = PluginStream(url = "https://cdn.example.com/a.mp4", name = "A 1080p", title = null)
         assertEquals("AR", stream.toOption("A", listOf("ar"))?.language)
         assertEquals("EN", stream.copy(language = "eng").toOption("A", listOf("ar"))?.language)
+        val torrent = stream.copy(url = "magnet:?xt=urn:btih:aaaa", name = "Film 2020 1080p WEB Hindi")
+        assertEquals("HI", torrent.toOption("A", listOf("ar"))?.language)
+        assertEquals("AR", torrent.copy(name = "Film 2020 1080p WEB").toOption("A", listOf("ar"))?.language)
+    }
+
+    @Test
+    fun theChosenLanguageIsNeverHiddenInTheRest() {
+        val codes = listOf("EN", "HI", "TA", "TE", "AR")
+        assertEquals("AR, EN, HI +2", languageLabel(codes, first = SubtitleLanguage.Arabic))
+        assertEquals("EN, HI, TA +2", languageLabel(codes, first = SubtitleLanguage.French))
     }
 }

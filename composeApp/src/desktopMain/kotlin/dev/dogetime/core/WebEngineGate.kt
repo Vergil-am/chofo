@@ -70,3 +70,5 @@ actual fun WebEngineGate(content: @Composable () -> Unit) {
         }
     }
 }
+
+actual fun canOpenWebViewsUnasked(): Boolean = DesktopWebEngine.isInstalled

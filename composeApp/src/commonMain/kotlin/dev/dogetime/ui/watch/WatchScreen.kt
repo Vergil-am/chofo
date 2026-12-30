@@ -106,6 +106,7 @@ fun WatchScreen(
             onSelectProvider = viewModel::selectProvider,
             onRetry = viewModel::loadTorrents,
             onPick = viewModel::switchSource,
+            onUnlockSite = viewModel::unlockSite,
             onClose = close,
         )
     }
@@ -132,87 +133,96 @@ fun WatchScreen(
     }
     val sidePanels = listOfNotNull(episodesPanel, sourcesPanel)
 
-    // Opened from Continue Watching: a spinner while the last stream is found, not the menu.
-    if (state.step == WatchStep.SourceMenu && (state.isCheckingRemembered || (state.isResuming && state.remembered != null))) {
-        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            if (backdropUrl != null) BlurredBackdrop(backdropUrl, Modifier.fillMaxSize())
-            WatchPage(title = title, pageShown = false, onBack = onBack, onChangeSource = viewModel::backToTorrents) {
-                Column(
-                    Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                ) {
-                    CircularProgressIndicator()
-                    Text(state.remembered?.label?.let { "Opening $it…" } ?: "Opening…")
+    // Nothing is open yet: the last stream is being looked up, or the best one.
+    val waiting = state.step == WatchStep.SourceMenu && (state.isCheckingRemembered || (state.isResuming && state.remembered != null))
+    var buffered by remember(state.step) { mutableStateOf<Float?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        if (!waiting) when (val step = state.step) {
+            is WatchStep.Torrent -> key(step.pick) {
+                MagnetPlayer(
+                    pick = step.pick,
+                    title = title,
+                    onBack = onBack,
+                    // Back to the torrent list.
+                    onChangeSource = viewModel::backToTorrents,
+                    modifier = modifier,
+                    backdropUrl = backdropUrl,
+                    target = target,
+                    mediaItem = mediaItem,
+                    createPlayerViewModel = createPlayerViewModel,
+                    bufferSeconds = torrentBufferSeconds,
+                    runtimeMinutes = state.art?.runtimeMinutes,
+                    logoUrl = state.art?.logoUrl,
+                    sidePanels = sidePanels,
+                    onStarted = viewModel::onStreamStarted,
+                    onFailed = if (state.canTryAnother) viewModel::onStreamFailed else null,
+                    onBuffering = { buffered = it },
+                )
+            }
+            WatchStep.Torrents -> Box(modifier = Modifier.fillMaxSize()) {
+                TorrentPicker(
+                    title = title,
+                    backdropUrl = backdropUrl,
+                    addons = state.addons,
+                    provider = state.provider,
+                    torrents = state.torrents,
+                    rate = remember(state.art, state.connection, target) { { option -> state.rate(option, target) } },
+                    loadingMore = state.torrentsLoadingMore,
+                    downloadChoice = state.downloadChoice,
+                    onSelectProvider = viewModel::selectProvider,
+                    onRetry = viewModel::loadTorrents,
+                    onBack = onBack,
+                    onPick = viewModel::playTorrent,
+                    remembered = state.remembered,
+                    isResuming = state.isResuming,
+                    onResume = viewModel::resumeRemembered,
+                    onChooseDownload = if (viewModel.canDownload) viewModel::chooseDownload else null,
+                    onDismissDownload = viewModel::dismissDownload,
+                    onDownload = viewModel::download,
+                    language = state.language,
+                    blockedSites = state.blockedSites,
+                    onUnlockSite = viewModel::unlockSite,
+                    modifier = modifier,
+                )
+                state.notice?.let {
+                    MessageChip(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
                 }
             }
-        }
-        return
-    }
-
-    when (val step = state.step) {
-        is WatchStep.Torrent -> key(step.pick) {
-            MagnetPlayer(
-                pick = step.pick,
-                title = title,
-                onBack = onBack,
-                // Back to the torrent list.
-                onChangeSource = viewModel::backToTorrents,
-                modifier = modifier,
-                backdropUrl = backdropUrl,
-                target = target,
-                mediaItem = mediaItem,
-                createPlayerViewModel = createPlayerViewModel,
-                bufferSeconds = torrentBufferSeconds,
-                runtimeMinutes = state.art?.runtimeMinutes,
-                logoUrl = state.art?.logoUrl,
-                sidePanels = sidePanels,
-            )
-        }
-        WatchStep.Torrents -> Box(modifier = Modifier.fillMaxSize()) {
-            TorrentPicker(
-                title = title,
-                backdropUrl = backdropUrl,
-                addons = state.addons,
-                provider = state.provider,
-                torrents = state.torrents,
-                rate = remember(state.art, state.connection, target) { { option -> state.rate(option, target) } },
-                loadingMore = state.torrentsLoadingMore,
-                downloadChoice = state.downloadChoice,
-                onSelectProvider = viewModel::selectProvider,
-                onRetry = viewModel::loadTorrents,
-                onBack = onBack,
-                onPick = viewModel::playTorrent,
-                remembered = state.remembered,
-                isResuming = state.isResuming,
-                onResume = viewModel::resumeRemembered,
-                onChooseDownload = if (viewModel.canDownload) viewModel::chooseDownload else null,
-                onDismissDownload = viewModel::dismissDownload,
-                onDownload = viewModel::download,
-                modifier = modifier,
-            )
-            state.notice?.let {
-                MessageChip(it, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+            // Only shown when no add-on can list streams for this title: there's no source menu any more.
+            WatchStep.SourceMenu -> NoStreamSources(title = title, backdropUrl = backdropUrl, onBack = onBack, modifier = modifier)
+            // Keyed so a newly picked source starts with a fresh page and no captured stream.
+            is WatchStep.Source -> key(step.source) {
+                SourcePlayer(
+                    url = step.source.url(target),
+                    remembered = RememberedStream.of(step.source),
+                    title = title,
+                    onBack = onBack,
+                    onChangeSource = viewModel::backToSourceMenu,
+                    modifier = modifier,
+                    backdropUrl = backdropUrl,
+                    target = target,
+                    mediaItem = mediaItem,
+                    createPlayerViewModel = createPlayerViewModel,
+                    sidePanels = sidePanels,
+                )
             }
         }
-        // Only shown when no add-on can list streams for this title: there's no source menu any more.
-        WatchStep.SourceMenu -> NoStreamSources(title = title, backdropUrl = backdropUrl, onBack = onBack, modifier = modifier)
-        // Keyed so a newly picked source starts with a fresh page and no captured stream.
-        is WatchStep.Source -> key(step.source) {
-            SourcePlayer(
-                url = step.source.url(target),
-                remembered = RememberedStream.of(step.source),
-                title = title,
-                onBack = onBack,
-                onChangeSource = viewModel::backToSourceMenu,
-                modifier = modifier,
-                backdropUrl = backdropUrl,
-                target = target,
-                mediaItem = mediaItem,
-                createPlayerViewModel = createPlayerViewModel,
-                sidePanels = sidePanels,
-            )
-        }
+        TitleLoading(
+            stage = when {
+                waiting -> LoadingStage.Finding
+                state.step !is WatchStep.Torrent -> null
+                // A stream that opens by itself stays covered until it plays.
+                state.canTryAnother -> LoadingStage.Opening
+                else -> LoadingStage.Ready
+            },
+            buffered = buffered,
+            title = title,
+            art = state.art,
+            backdropUrl = backdropUrl,
+            onBack = onBack,
+            modifier = modifier,
+        )
     }
 }
 

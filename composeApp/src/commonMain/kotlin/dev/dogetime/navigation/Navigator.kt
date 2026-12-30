@@ -44,6 +44,8 @@ sealed interface Destination {
         val resumeLastStream: Boolean = false,
         /** Play from 0:00 instead of the saved position. */
         val fromBeginning: Boolean = false,
+        /** List the streams to choose from, even when autoplay is on. */
+        val chooseSource: Boolean = false,
     ) : Destination
     @Serializable
     data class OfflineWatch(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +34,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +48,10 @@ import dev.dogetime.AppConfig
 import dev.dogetime.core.CrashReports
 import dev.dogetime.AppTheme
 import dev.dogetime.data.PreferencesRepository
+import dev.dogetime.domain.DEFAULT_PREFERRED_QUALITY
+import dev.dogetime.domain.PREFERRED_QUALITIES
+import dev.dogetime.domain.SubtitleLanguage
+import dev.dogetime.domain.qualityName
 
 /** A section title, with an optional line under it. */
 @Composable
@@ -61,6 +71,66 @@ internal fun SectionHeader(title: String, subtitle: String? = null) {
         )
     }
     Spacer(Modifier.height(14.dp))
+}
+
+/** The settings about which stream plays, and how to change them. */
+class StreamPreferences(
+    val autoPlay: Boolean = true,
+    val quality: Int = DEFAULT_PREFERRED_QUALITY,
+    /** The qualities the screen can show. */
+    val qualities: List<Int> = PREFERRED_QUALITIES,
+    val subtitleLanguage: SubtitleLanguage? = null,
+    val onAutoPlayChange: (Boolean) -> Unit = {},
+    val onQualityChange: (Int) -> Unit = {},
+    val onSubtitleLanguageChange: (SubtitleLanguage?) -> Unit = {},
+)
+
+/** Whether Play picks the stream, and the quality it looks for. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AutoPlaySection(preferences: StreamPreferences) {
+    SectionHeader(
+        "Autoplay",
+        "Play starts the best stream by itself: the fastest direct link, or else a torrent. Links are tested first, with up to 2 MB each",
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(true, false).forEach { option ->
+            FilterChip(selected = option == preferences.autoPlay, onClick = { preferences.onAutoPlayChange(option) }, label = { Text(if (option) "On" else "Off") })
+        }
+    }
+    if (!preferences.autoPlay) return
+    Spacer(Modifier.height(24.dp))
+    SectionHeader("Preferred quality", "What autoplay looks for first. Only qualities your screen can show are listed")
+    // One saved before on a bigger screen counts as this screen's best.
+    val selected = preferences.quality.takeIf { it in preferences.qualities } ?: preferences.qualities.first()
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        preferences.qualities.forEach { height ->
+            FilterChip(selected = height == selected, onClick = { preferences.onQualityChange(height) }, label = { Text(qualityName(height)) })
+        }
+    }
+}
+
+/** The language subtitles are turned on in by themselves. */
+@Composable
+internal fun SubtitleLanguageSection(selected: SubtitleLanguage?, onChange: (SubtitleLanguage?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SectionHeader("Subtitle language", "Turns on subtitles in this language when a video starts, if there are any. Streams labelled with it are listed and played first")
+    Box {
+        FilterChip(selected = selected != null, onClick = { open = true }, label = { Text(selected?.displayName ?: "None") })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 380.dp)) {
+            (listOf(null) + SubtitleLanguage.entries).forEach { language ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            language?.displayName ?: "None",
+                            color = if (language == selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    },
+                    onClick = { onChange(language); open = false },
+                )
+            }
+        }
+    }
 }
 
 /** How much of a torrent to download before playback starts. */

@@ -1,11 +1,14 @@
 package dev.dogetime.di
 
 import dev.dogetime.core.TorrentDownloadManager
+import dev.dogetime.core.isMeteredConnection
+import dev.dogetime.core.screenHeightPixels
 import dev.dogetime.core.torrentSpeedSamples
 import dev.dogetime.core.torrentsEnded
 import dev.dogetime.data.ConnectionSpeedRepository
 import dev.dogetime.data.ConnectionSpeedTest
 import dev.dogetime.data.measureDownloadSpeed
+import dev.dogetime.data.testDirectLink
 import dev.dogetime.data.DownloadRepository
 import dev.dogetime.data.FavoritesRepository
 import dev.dogetime.data.KitsuApi
@@ -22,6 +25,7 @@ import dev.dogetime.data.TorrentioApi
 import dev.dogetime.data.addons.StreamAddonRepository
 import dev.dogetime.data.plugins.DefaultPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.LaterDefaultPluginRepositories // nuvio-plugins
+import dev.dogetime.data.plugins.PluginLaunchCheck // nuvio-plugins
 import dev.dogetime.data.plugins.PluginStreams // nuvio-plugins
 import dev.dogetime.data.plugins.PreferencePluginStorage // nuvio-plugins
 import dev.dogetime.data.plugins.ReportingPluginEngine // nuvio-plugins
@@ -29,6 +33,7 @@ import dev.dogetime.plugins.PluginEnvironment // nuvio-plugins
 import dev.dogetime.plugins.PluginManager // nuvio-plugins
 import dev.dogetime.plugins.SiteChecks // nuvio-plugins
 import dev.dogetime.plugins.createPluginEngine // nuvio-plugins
+import dev.dogetime.ui.sitecheck.SiteAccess // nuvio-plugins
 import dev.dogetime.ui.sitecheck.SiteCheckPrompt // nuvio-plugins
 import dev.dogetime.data.UpdateChecker
 import dev.dogetime.data.StatsRepository
@@ -45,12 +50,14 @@ import dev.dogetime.Secrets
 import dev.dogetime.data.local.createDatabase
 import dev.dogetime.ui.player.PlaybackSource
 import dev.dogetime.ui.player.PlayerViewModel
+import dev.dogetime.ui.watch.AutoPlaySetup
 import dev.dogetime.ui.watch.WatchViewModel
 import dev.dogetime.navigation.Destination
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Manual dependency container. Created once in App() and passed down to the screens. */
 class AppContainer {
@@ -67,6 +74,7 @@ class AppContainer {
     val streamAddons: StreamAddonRepository = StreamAddonRepository(database.preferenceDao(), httpClient)
     val siteCheckPrompt = SiteCheckPrompt() // nuvio-plugins
     private val siteChecks = SiteChecks(PreferencePluginStorage(database.preferenceDao()), prompter = siteCheckPrompt) // nuvio-plugins
+    val siteAccess = SiteAccess(siteChecks, siteCheckPrompt) // nuvio-plugins
     val plugins: PluginManager = PluginManager( // nuvio-plugins
         httpClient, // nuvio-plugins
         PreferencePluginStorage(database.preferenceDao()), // nuvio-plugins
@@ -75,6 +83,7 @@ class AppContainer {
         DefaultPluginRepositories, // nuvio-plugins
         LaterDefaultPluginRepositories, // nuvio-plugins
     ) // nuvio-plugins
+    val pluginLaunchCheck = PluginLaunchCheck(plugins, siteAccess.blocked) // nuvio-plugins
     val subdl: SubdlApi = SubdlApi(httpClient, kitsuMapping)
     val openSubtitles: OpenSubtitlesApi = OpenSubtitlesApi(httpClient, kitsuMapping)
     val ytsSubs: YtsSubsApi = YtsSubsApi(httpClient, kitsuMapping)
@@ -147,6 +156,7 @@ class AppContainer {
         watchlist = watchlist,
         startFromBeginning = startFromBeginning,
         completion = completion,
+        subtitleLanguage = preferences.observeSubtitleLanguage(),
     )
 
     fun watchViewModel(destination: Destination.Watch): WatchViewModel = WatchViewModel(
@@ -164,6 +174,15 @@ class AppContainer {
         resumeLastStream = destination.resumeLastStream,
         media = repository,
         plugins = PluginStreams(plugins), // nuvio-plugins
+        siteAccess = siteAccess, // nuvio-plugins
+        language = preferences.observeSubtitleLanguage(),
         connectionSpeed = connectionSpeed.observe(),
+        autoPlay = if (destination.chooseSource) null else AutoPlaySetup(
+            enabled = preferences.observeAutoPlayEnabled(),
+            preferredQuality = preferences.observePreferredQuality(),
+            screenHeight = screenHeightPixels(),
+            testLink = { withContext(Dispatchers.Default) { testDirectLink(httpClient, it) } },
+            maxLinkTests = { if (isMeteredConnection()) 3 else 8 },
+        ),
     )
 }

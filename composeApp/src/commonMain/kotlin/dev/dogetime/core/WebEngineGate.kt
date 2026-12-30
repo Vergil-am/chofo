@@ -3,8 +3,11 @@ package dev.dogetime.core
 import androidx.compose.runtime.Composable
 
 /**
- * Sh;ows [content] (a WebView) once the platform's web engine is ready.
+ * Shows [content] (a WebView) once the platform's web engine is ready.
  * Android and iOS use the system engine; desktop may need to download Chromium first.
  */
 @Composable
 expect fun WebEngineGate(content: @Composable () -> Unit)
+
+/** Whether a page may be opened without the user asking for it: there's a web engine, and nothing left to download. */
+expect fun canOpenWebViewsUnasked(): Boolean

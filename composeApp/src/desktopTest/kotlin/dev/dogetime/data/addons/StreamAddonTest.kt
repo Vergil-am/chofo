@@ -104,6 +104,8 @@ class StreamAddonTest {
         assertTrue(torrent.magnet.startsWith("magnet:?xt=urn:btih:aaaa"))
         assertEquals("1080p", torrent.quality)
         assertEquals(42, torrent.seeders)
+        assertEquals("ThePirateBay", torrent.site)
+        assertEquals(listOf("EN", "IT"), torrent.languages)
         assertEquals("Torrentio", torrent.addonName)
 
         assertTrue(streams[1].isTorrent) // a magnet in `url`
@@ -113,6 +115,7 @@ class StreamAddonTest {
         assertEquals("https://cdn.example/movie.mkv", direct.directUrl)
         assertEquals(mapOf("Referer" to "https://cdn.example"), direct.headers)
         assertEquals("2160p", direct.quality)
+        assertTrue(direct.languages.isEmpty())
         assertEquals("2.0 GB", direct.size)
     }
 
@@ -149,7 +152,7 @@ class StreamAddonTest {
 
         val STREAMS = """
             {"streams":[
-              {"name":"Torrentio\n1080p","title":"Fight.Club.1999.1080p.BluRay\n👤 42 💾 2.1 GB ⚙️ ThePirateBay","infoHash":"aaaa","fileIdx":0},
+              {"name":"Torrentio\n1080p","title":"Fight.Club.1999.1080p.BluRay\n👤 42 💾 2.1 GB ⚙️ ThePirateBay\n🇬🇧 / 🇮🇹","infoHash":"aaaa","fileIdx":0},
               {"name":"Other 720p","title":"Fight Club 720p","url":"magnet:?xt=urn:btih:bbbb&dn=x"},
               {"name":"Debrid\n2160p","title":"Fight Club 4K","url":"https://cdn.example/movie.mkv",
                "behaviorHints":{"filename":"Fight.Club.2160p.mkv","videoSize":2147483648,"proxyHeaders":{"request":{"Referer":"https://cdn.example"}}}},

@@ -35,11 +35,13 @@ fun SettingsScreen(
     onTorrentBufferChange: (Int) -> Unit,
     speedTestEnabled: Boolean = true,
     onSpeedTestChange: (Boolean) -> Unit = {},
+    streams: StreamPreferences = StreamPreferences(),
     viewModel: SettingsViewModel,
     accountViewModel: dev.dogetime.ui.account.AccountViewModel,
     onSignIn: () -> Unit,
     streamAddonsViewModel: StreamAddonsViewModel,
     plugins: dev.dogetime.plugins.PluginManager? = null, // nuvio-plugins
+    siteAccess: dev.dogetime.ui.sitecheck.SiteAccess? = null, // nuvio-plugins
     modifier: Modifier = Modifier,
     bottomInset: Dp = 0.dp,
     /** Settings opens on top of a tab (from its gear button): back to it. */
@@ -83,8 +85,12 @@ fun SettingsScreen(
         AccountSection(viewModel = accountViewModel, onSignIn = onSignIn)
 
         StreamAddonsSection(viewModel = streamAddonsViewModel)
-        plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it) } // nuvio-plugins
+        plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it, siteAccess = siteAccess) } // nuvio-plugins
 
+        AutoPlaySection(streams)
+        Spacer(Modifier.height(36.dp))
+        SubtitleLanguageSection(streams.subtitleLanguage, streams.onSubtitleLanguageChange)
+        Spacer(Modifier.height(36.dp))
         PlaybackSection(torrentBufferSeconds, onTorrentBufferChange)
         Spacer(Modifier.height(36.dp))
         SpeedTestSection(speedTestEnabled, onSpeedTestChange)

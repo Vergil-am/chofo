@@ -30,6 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import dev.dogetime.ui.sitecheck.SiteAccess
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +60,7 @@ fun PluginsSection(
     manager: PluginManager,
     /** Repositories open on first show (used by the snapshot test); they start collapsed in the app. */
     startExpanded: Boolean = false,
+    siteAccess: SiteAccess? = null,
 ) {
     val viewModel = remember(manager) { PluginsViewModel(manager) }
     DisposableEffect(viewModel) { onDispose { viewModel.clear() } }
@@ -217,11 +221,35 @@ fun PluginsSection(
                 }
             }
         } }
+        siteAccess?.let { SiteChecksList(it) }
         if (viewModel.hasMissingDefaults(plugins)) {
             TextButton(onClick = viewModel::restoreDefaults, enabled = !ui.isAdding) { Text("Restore the built-in repositories") }
         }
     }
     Spacer(Modifier.height(36.dp))
+}
+
+/** The plugins' sites that check for humans, to unlock ahead of time. Nothing until a plugin has met one. */
+@Composable
+private fun SiteChecksList(access: SiteAccess) {
+    val blocked by remember(access) { access.blocked }.collectAsState(emptyList())
+    val unlocked by remember(access) { access.unlocked }.collectAsState(emptySet())
+    if (blocked.isEmpty() && unlocked.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+    Text("Sites that check you're human", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    blocked.forEach { site ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(site.site, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            ChoicePill("Unlock", selected = false, onClick = { scope.launch { access.unlock(site) } })
+        }
+    }
+    (unlocked - blocked.map { it.site }.toSet()).forEach { site ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(site, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Text("Unlocked", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

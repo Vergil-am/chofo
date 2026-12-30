@@ -84,7 +84,13 @@ import dev.dogetime.ui.search.SearchScreen
 import dev.dogetime.ui.search.SearchViewModel
 import dev.dogetime.ui.settings.SettingsScreen
 import dev.dogetime.ui.settings.SettingsViewModel
+import dev.dogetime.ui.sitecheck.PluginWarningCard // nuvio-plugins
+import dev.dogetime.ui.sitecheck.BackgroundSiteChecks // nuvio-plugins
 import dev.dogetime.ui.sitecheck.SiteCheckScreen // nuvio-plugins
+import dev.dogetime.core.screenHeightPixels
+import dev.dogetime.domain.DEFAULT_PREFERRED_QUALITY
+import dev.dogetime.domain.qualitiesFor
+import dev.dogetime.ui.settings.StreamPreferences
 import dev.dogetime.ui.watch.WatchScreen
 import dev.dogetime.ui.components.StartupSplash
 import dev.dogetime.ui.components.LocalKeyNavigation
@@ -115,6 +121,9 @@ private fun AppContent() {
     val torrentBufferSeconds by remember { container.preferences.observeTorrentBufferSeconds() }
         .collectAsState(initial = PreferencesRepository.DEFAULT_TORRENT_BUFFER_SECONDS)
     val speedTestEnabled by remember { container.preferences.observeSpeedTestEnabled() }.collectAsState(initial = true)
+    val autoPlayEnabled by remember { container.preferences.observeAutoPlayEnabled() }.collectAsState(initial = true)
+    val preferredQuality by remember { container.preferences.observePreferredQuality() }.collectAsState(initial = DEFAULT_PREFERRED_QUALITY)
+    val subtitleLanguage by remember { container.preferences.observeSubtitleLanguage() }.collectAsState(initial = null)
     LaunchedEffect(Unit) {
         delay(5_000) // the first screen's posters go first
         container.speedTest.onLaunch()
@@ -212,6 +221,12 @@ private fun AppContent() {
         }
 
         val current = navigator.current
+        val isWatching = current is Destination.Watch || current is Destination.OfflineWatch
+        LaunchedEffect(isWatching) { // nuvio-plugins; what's being watched goes first, the rest is tried afterwards
+            if (isWatching) return@LaunchedEffect
+            delay(10_000) // after the first screen and the speed test
+            container.pluginLaunchCheck.run()
+        }
         val showTabs = current !is Destination.Details && current !is Destination.Watch && current !is Destination.OfflineWatch
         val hazeState = rememberHazeState()
 
@@ -237,6 +252,8 @@ private fun AppContent() {
             // A TV reports no insets, but may crop the picture's edges: the rail keeps clear of them.
             val railInset = if (isTv) TvOverscanHorizontal / 2 else WindowInsets.safeDrawing.only(WindowInsetsSides.Start).asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
             val startInset = if (isWide && showTabs) railInset + NavBarWidth else 0.dp
+
+            BackgroundSiteChecks(container.siteCheckPrompt) // nuvio-plugins; first, so under everything
 
             Scaffold { innerPadding ->
                 val bottomInset = if (isWide || !showTabs) 0.dp else innerPadding.calculateBottomPadding() + NavBarHeight + NavBarMargin * 2
@@ -359,10 +376,20 @@ private fun AppContent() {
                                             onTorrentBufferChange = container.preferences::setTorrentBufferSeconds,
                                             speedTestEnabled = speedTestEnabled,
                                             onSpeedTestChange = container.preferences::setSpeedTestEnabled,
+                                            streams = StreamPreferences(
+                                                autoPlay = autoPlayEnabled,
+                                                quality = preferredQuality,
+                                                qualities = remember { qualitiesFor(screenHeightPixels()) },
+                                                subtitleLanguage = subtitleLanguage,
+                                                onAutoPlayChange = container.preferences::setAutoPlayEnabled,
+                                                onQualityChange = container.preferences::setPreferredQuality,
+                                                onSubtitleLanguageChange = container.preferences::setSubtitleLanguage,
+                                            ),
                                             viewModel = settingsViewModel,
                                             accountViewModel = accountViewModel,
                                             streamAddonsViewModel = streamAddonsViewModel,
                                             plugins = container.plugins, // nuvio-plugins
+                                            siteAccess = container.siteAccess, // nuvio-plugins
                                             onSignIn = {
                                                 accountViewModel.setMode(dev.dogetime.ui.account.AuthMode.SignIn)
                                                 showSignIn = true
@@ -396,6 +423,9 @@ private fun AppContent() {
                                                         )
                                                     }
                                                 }
+                                            },
+                                            onChooseSource = { target, title, backdropUrl, mediaItem ->
+                                                navigator.open(Destination.Watch(target, title, backdropUrl, mediaItem, chooseSource = true))
                                             },
                                             onOpen = openDetails,
                                             modifier = destModifier,
@@ -434,6 +464,7 @@ private fun AppContent() {
                                                                 title = episodeTitle,
                                                                 resumeLastStream = true,
                                                                 fromBeginning = false,
+                                                                chooseSource = false,
                                                             ),
                                                         )
                                                     }
@@ -505,6 +536,19 @@ private fun AppContent() {
                                     },
                                 )
                                 .padding(top = 10.dp, end = 12.dp),
+                        )
+                    }
+
+                    val pluginWarnings by remember { container.pluginLaunchCheck.warnings }.collectAsState(emptyList()) // nuvio-plugins
+                    if (pluginWarnings.isNotEmpty() && showTabs) { // nuvio-plugins
+                        PluginWarningCard(
+                            warnings = pluginWarnings,
+                            onUnlock = { appUiScope.launch { container.siteAccess.unlock(it.site) } },
+                            onTurnOff = { appUiScope.launch { container.pluginLaunchCheck.turnOff(it) } },
+                            onDismiss = container.pluginLaunchCheck::dismiss,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = startInset + 12.dp, end = 12.dp, bottom = maxOf(bottomInset, innerPadding.calculateBottomPadding()) + 12.dp),
                         )
                     }
 

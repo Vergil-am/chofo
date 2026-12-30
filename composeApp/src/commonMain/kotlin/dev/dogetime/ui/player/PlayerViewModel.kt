@@ -21,14 +21,18 @@ import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.RememberedStream
 import dev.dogetime.domain.Subtitle
 import dev.dogetime.domain.SubtitleGroup
+import dev.dogetime.domain.SubtitleLanguage
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.isFinished
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -121,12 +125,30 @@ class PlayerViewModel(
     /** Ignore the saved position: "Start from the beginning". */
     private val startFromBeginning: Boolean = false,
     private val completion: CompletionTracker? = null,
+    /** The language to turn subtitles on in, if the user prefers one. */
+    private val subtitleLanguage: Flow<SubtitleLanguage?> = flowOf(null),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
     private var nextSubtitleId = 0
+
+    /** The user picked a subtitle or turned them off, so nothing else may. */
+    private var userChoseSubtitles = false
+
+    /** Whether subtitles may still be turned on by themselves: nobody chose, and none came with the video. */
+    val mayChooseSubtitles: Boolean get() = !userChoseSubtitles && _state.value.subtitleFile == null
+
+    suspend fun preferredSubtitleLanguage(): SubtitleLanguage? = subtitleLanguage.first()
+
+    /** The first subtitle in [language] from the search that runs as the video opens, once that's done. */
+    suspend fun findSubtitle(language: SubtitleLanguage): Subtitle? {
+        if (searchTarget == null) return null // a download, or nothing to search by
+        val groups = _state.first { it.stremio.hasSearched }.stremio.groups.filter { language.matchesName(it.language) }
+        // "Portuguese" before "Portuguese (BR)".
+        return groups.sortedBy { it.language.length }.firstNotNullOfOrNull { it.subtitles.firstOrNull() }
+    }
 
     private fun showSubtitle(path: String, language: String, announce: Boolean) {
         val file = SubtitleFile(path, language, announce, id = nextSubtitleId++)
@@ -280,6 +302,7 @@ class PlayerViewModel(
     /** Downloads [subtitle], unpacks it to a file and makes it [PlayerUiState.subtitleFile]. */
     fun pickSubtitle(subtitle: Subtitle) {
         if (_state.value.downloadingSubtitleUrl != null) return
+        userChoseSubtitles = true
         _state.update { it.copy(downloadingSubtitleUrl = subtitle.downloadUrl, subtitleError = null) }
         scope.launch {
             try {
@@ -301,6 +324,7 @@ class PlayerViewModel(
     }
 
     fun onSubtitlesOff() {
+        userChoseSubtitles = true
         _state.update { it.copy(activeSubtitleLanguage = null, subtitleFile = null) }
     }
 
@@ -375,6 +399,12 @@ internal fun mergeSubtitleGroups(groups: List<SubtitleGroup>): List<SubtitleGrou
     groups.groupBy { it.language }
         .map { (language, sameLanguage) -> SubtitleGroup(language, sameLanguage.flatMap { it.subtitles }) }
         .sortedBy { it.language }
+
+/** The track in [language], if any. One with only the signs or foreign lines doesn't count. */
+internal fun List<SubtitleTrack>.inLanguage(language: SubtitleLanguage): SubtitleTrack? =
+    firstOrNull { language.matchesTrack(it.language, it.title) && !PARTIAL_TRACK.containsMatchIn(it.title) }
+
+private val PARTIAL_TRACK = Regex("""(?i)\b(forced|signs?|songs?)\b""")
 
 private const val RESUME_MIN_MS = 5_000L
 

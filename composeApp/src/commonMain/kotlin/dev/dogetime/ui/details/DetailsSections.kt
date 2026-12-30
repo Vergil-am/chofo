@@ -87,6 +87,7 @@ internal fun LazyListScope.detailsSection(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     watchlist: WatchlistControl?,
+    onChooseSource: (target: WatchTarget, title: String) -> Unit = { _, _ -> },
     playButton: PlayButton? = null,
     drawBackdrop: Boolean = true,
     onHeroHeightChanged: (Int) -> Unit = {},
@@ -173,11 +174,25 @@ internal fun LazyListScope.detailsSection(
                         .focusRing(RoundedCornerShape(50))
                         .restorableFocus("details/play")
                         .initialFocus()
+                    val isMovie = media.type == MediaType.Movie || (media.type == MediaType.Anime && details.seasons.isEmpty())
+                    val downloadedEpisodes = LocalDownloadedEpisodes.current
+                    // Watch history decides first: the episode in progress, or the next one.
+                    // Without any, the earliest downloaded episode, else the first.
+                    val targetEp = playButton?.let { it.season to it.episode }
+                        ?: downloadedEpisodes.filter { it.first == media.id }.map { it.second }.minWithOrNull(compareBy({ it.first }, { it.second }))
+                        ?: ((details.seasons.map { it.number }.filter { it > 0 }.minOrNull() ?: 1) to 1)
+                    // What Play plays, and its title. Null until the show's seasons are loaded.
+                    val playTarget: Pair<WatchTarget, String>? = when {
+                        isMovie -> WatchTarget.Movie(media.id, kitsuId = details.kitsuId) to media.title
+                        details.seasons.isNotEmpty() ->
+                            WatchTarget.Episode(media.id, targetEp.first, targetEp.second) to "${media.title} S${targetEp.first}E${targetEp.second}"
+                        else -> null
+                    }
                     val primaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
-                    if (media.type == MediaType.Movie || (media.type == MediaType.Anime && details.seasons.isEmpty())) {
+                    if (isMovie) {
                         val isDownloaded = media.id in LocalDownloadedMediaIds.current
                         Button(
-                            onClick = { onWatch(WatchTarget.Movie(media.id, kitsuId = details.kitsuId), media.title) },
+                            onClick = { playTarget?.let { (target, title) -> onWatch(target, title) } },
                             shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
                             modifier = buttonModifier.then(primaryFocus),
@@ -194,19 +209,10 @@ internal fun LazyListScope.detailsSection(
                             Text("Play", fontWeight = FontWeight.SemiBold)
                         }
                     } else if (details.seasons.isNotEmpty()) {
-                        val downloadedEpisodes = LocalDownloadedEpisodes.current
-                        val downloadedForShow = downloadedEpisodes.filter { it.first == media.id }
-                        // Watch history decides first: the episode in progress, or the next one.
-                        // Without any, the earliest downloaded episode, else the first.
-                        val firstSeason = details.seasons.map { it.number }.filter { it > 0 }.minOrNull() ?: 1
-                        val targetEp = playButton?.let { it.season to it.episode }
-                            ?: downloadedForShow.map { it.second }.minWithOrNull(compareBy({ it.first }, { it.second }))
-                            ?: (firstSeason to 1)
                         val isDownloaded = (media.id to targetEp) in downloadedEpisodes
                         val epLabel = "S${targetEp.first} E${targetEp.second}"
-                        val label = "${media.title} S${targetEp.first}E${targetEp.second}"
                         Button(
-                            onClick = { onWatch(WatchTarget.Episode(media.id, targetEp.first, targetEp.second), label) },
+                            onClick = { playTarget?.let { (target, title) -> onWatch(target, title) } },
                             shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
                             modifier = buttonModifier.then(primaryFocus),
@@ -229,6 +235,13 @@ internal fun LazyListScope.detailsSection(
                     }
                     }
                     val otherButtons: @Composable () -> Unit = {
+                    playTarget?.let { (target, title) ->
+                        GlassIconButton(
+                            icon = PlayerIcons.Sources,
+                            contentDescription = "Choose a source",
+                            onClick = { onChooseSource(target, title) },
+                        )
+                    }
                     GlassIconButton(
                         icon = if (isFavorite) HeartFilled else HeartOutline,
                         contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",

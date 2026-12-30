@@ -37,6 +37,8 @@ import dev.dogetime.domain.Episode
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.bestFirst
+import dev.dogetime.plugins.BlockedSite
+import dev.dogetime.ui.sitecheck.BlockedSitesRow
 import dev.dogetime.ui.details.episodesSection
 import dev.dogetime.ui.player.PlayerIcons
 
@@ -69,12 +71,13 @@ internal fun SourcesPanel(
     onSelectProvider: (dev.dogetime.data.addons.StreamAddon) -> Unit,
     onRetry: () -> Unit,
     onPick: (TorrentOption) -> Unit,
+    onUnlockSite: (BlockedSite) -> Unit,
     onClose: () -> Unit,
 ) {
     LaunchedEffect(Unit) { onLoad() }
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Sources", onClose)
-        SourcesTab(state, target, onSelectProvider, onRetry, onPick = { onPick(it); onClose() })
+        SourcesTab(state, target, onSelectProvider, onRetry, onUnlockSite, onPick = { onPick(it); onClose() })
     }
 }
 
@@ -134,12 +137,14 @@ private fun SourcesTab(
     target: WatchTarget,
     onSelectProvider: (dev.dogetime.data.addons.StreamAddon) -> Unit,
     onRetry: () -> Unit,
+    onUnlockSite: (BlockedSite) -> Unit,
     onPick: (TorrentOption) -> Unit,
 ) {
     val playing = (state.step as? WatchStep.Torrent)?.pick
     val providerName = state.provider?.name ?: "this add-on"
     Column(Modifier.fillMaxSize()) {
         if (state.addons.size > 1) ProviderChips(addons = state.addons, selected = state.provider, onSelect = onSelectProvider)
+        BlockedSitesRow(state.blockedSites, onUnlockSite)
         when (val torrents = state.torrents) {
             UiState.Loading -> Centered { CircularProgressIndicator() }
             is UiState.Error -> Centered {
@@ -153,8 +158,8 @@ private fun SourcesTab(
                     playing?.let { pick -> torrents.data.firstOrNull { pick.isSameStream(it) }?.group }
                 }
                 var group by remember(state.provider, playingGroup) { mutableStateOf(playingGroup ?: QualityGroup.FullHd) }
-                val shown = remember(torrents.data, group, state.art, state.connection) {
-                    torrents.data.filter { it.group == group }.bestFirst { state.rate(it, target) }
+                val shown = remember(torrents.data, group, state.art, state.connection, state.language) {
+                    torrents.data.filter { it.group == group }.bestFirst(state.language) { state.rate(it, target) }
                 }
                 QualityChips(selected = group, onSelect = { group = it })
                 LazyColumn(
@@ -181,6 +186,7 @@ private fun SourcesTab(
                             onClick = { onPick(option) },
                             isPlaying = playing?.isSameStream(option) == true,
                             rating = state.rate(option, target),
+                            language = state.language,
                         )
                     }
                 }
