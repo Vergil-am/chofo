@@ -86,6 +86,8 @@ import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.WatchHistoryItem
 import dev.dogetime.ui.components.ContinueWatchingActions
+import dev.dogetime.domain.animeAiringCategory
+import dev.dogetime.domain.animeSeasonCategory
 import dev.dogetime.domain.browseCategories
 import dev.dogetime.domain.popularCategory
 import dev.dogetime.ui.components.ErrorBox
@@ -248,15 +250,25 @@ fun HomeScreen(
                     )
                 }
             }
-            if (content.trendingAnime.isNotEmpty()) {
+            if (content.airingAnime.isNotEmpty()) {
                 item {
-                    val cat = remember { browseCategories(MediaType.Anime).firstOrNull { it.path == "current" } ?: popularCategory }
                     MediaRow(
-                        title = "Trending Anime",
-                        mediaItems = content.trendingAnime,
+                        title = "Anime Airing Now",
+                        mediaItems = content.airingAnime,
                         onItemClick = onOpen,
                         modifier = rowModifier,
-                        onViewAll = { onNavigateToBrowse(MediaType.Anime, cat) },
+                        onViewAll = { onNavigateToBrowse(MediaType.Anime, animeAiringCategory) },
+                    )
+                }
+            }
+            if (content.seasonAnime.isNotEmpty()) {
+                item {
+                    MediaRow(
+                        title = "Popular Anime This Season",
+                        mediaItems = content.seasonAnime,
+                        onItemClick = onOpen,
+                        modifier = rowModifier,
+                        onViewAll = { onNavigateToBrowse(MediaType.Anime, animeSeasonCategory) },
                     )
                 }
             }

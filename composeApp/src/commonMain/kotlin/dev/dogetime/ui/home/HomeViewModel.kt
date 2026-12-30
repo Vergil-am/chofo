@@ -14,6 +14,7 @@ import dev.dogetime.domain.LatestEpisode
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.WatchHistoryItem
+import dev.dogetime.domain.animeAiringCategory
 import dev.dogetime.domain.popularCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +34,8 @@ data class HomeContent(
     val popularTv: List<MediaItem> = emptyList(),
     val trendingMovies: List<MediaItem> = emptyList(),
     val trendingTv: List<MediaItem> = emptyList(),
-    val trendingAnime: List<MediaItem> = emptyList(),
+    val airingAnime: List<MediaItem> = emptyList(),
+    val seasonAnime: List<MediaItem> = emptyList(),
     val popularAnime: List<MediaItem> = emptyList(),
     val latestTvEpisodes: List<LatestEpisode> = emptyList(),
     val latestAnimeEpisodes: List<LatestEpisode> = emptyList(),
@@ -41,7 +43,8 @@ data class HomeContent(
     val isLoadingPopularTv: Boolean = false,
     val isLoadingTrendingMovies: Boolean = false,
     val isLoadingTrendingTv: Boolean = false,
-    val isLoadingTrendingAnime: Boolean = false,
+    val isLoadingAiringAnime: Boolean = false,
+    val isLoadingSeasonAnime: Boolean = false,
     val isLoadingPopularAnime: Boolean = false,
     val isLoadingLatestTvEpisodes: Boolean = false,
     val isLoadingLatestAnimeEpisodes: Boolean = false,
@@ -49,12 +52,12 @@ data class HomeContent(
 ) {
     val isAnyLoading: Boolean
         get() = isLoadingPopularMovies || isLoadingPopularTv || isLoadingTrendingMovies ||
-            isLoadingTrendingTv || isLoadingTrendingAnime || isLoadingPopularAnime ||
+            isLoadingTrendingTv || isLoadingAiringAnime || isLoadingSeasonAnime || isLoadingPopularAnime ||
             isLoadingLatestTvEpisodes || isLoadingLatestAnimeEpisodes
 
     val hasAnyContent: Boolean
         get() = popularMovies.isNotEmpty() || popularTv.isNotEmpty() || trendingMovies.isNotEmpty() ||
-            trendingTv.isNotEmpty() || trendingAnime.isNotEmpty() || popularAnime.isNotEmpty() ||
+            trendingTv.isNotEmpty() || airingAnime.isNotEmpty() || seasonAnime.isNotEmpty() || popularAnime.isNotEmpty() ||
             latestTvEpisodes.isNotEmpty() || latestAnimeEpisodes.isNotEmpty()
 }
 
@@ -172,7 +175,8 @@ class HomeViewModel(
             isLoadingPopularTv = true,
             isLoadingTrendingMovies = true,
             isLoadingTrendingTv = true,
-            isLoadingTrendingAnime = true,
+            isLoadingAiringAnime = true,
+            isLoadingSeasonAnime = true,
             isLoadingPopularAnime = true,
             isLoadingLatestTvEpisodes = true,
             isLoadingLatestAnimeEpisodes = true,
@@ -237,13 +241,26 @@ class HomeViewModel(
 
         scope.launch {
             try {
-                val items = repository.trending(MediaType.Anime)
-                _state.update { it.copy(trendingAnime = items, isLoadingTrendingAnime = false) }
+                val items = repository.browse(MediaType.Anime, animeAiringCategory, 1).items
+                _state.update { it.copy(airingAnime = items, isLoadingAiringAnime = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                println("Failed to load trending anime: ${e.message}")
-                _state.update { it.copy(isLoadingTrendingAnime = false) }
+                println("Failed to load airing anime: ${e.message}")
+                _state.update { it.copy(isLoadingAiringAnime = false) }
+                checkAllFailed()
+            }
+        }
+
+        scope.launch {
+            try {
+                val items = repository.trending(MediaType.Anime)
+                _state.update { it.copy(seasonAnime = items, isLoadingSeasonAnime = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                println("Failed to load this season's anime: ${e.message}")
+                _state.update { it.copy(isLoadingSeasonAnime = false) }
                 checkAllFailed()
             }
         }

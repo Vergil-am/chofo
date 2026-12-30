@@ -11,13 +11,6 @@ private const val KITSU_BASE_URL = "https://kitsu.app/api/edge"
 
 class KitsuApi(private val client: HttpClient) {
 
-    suspend fun trending(limit: Int = 20): KitsuListResponse =
-        client.get("$KITSU_BASE_URL/trending/anime") {
-            header("User-Agent", "Mozilla/5.0")
-            header("Accept", "application/vnd.api+json")
-            parameter("limit", limit)
-        }.body()
-
     suspend fun popular(limit: Int = 20, offset: Int = 0): KitsuListResponse =
         client.get("$KITSU_BASE_URL/anime") {
             header("User-Agent", "Mozilla/5.0")
@@ -41,6 +34,18 @@ class KitsuApi(private val client: HttpClient) {
             header("User-Agent", "Mozilla/5.0")
             header("Accept", "application/vnd.api+json")
             parameter("filter[status]", "current")
+            parameter("sort", "-userCount")
+            parameter("page[limit]", limit)
+            parameter("page[offset]", offset)
+        }.body()
+
+    /** Anime that started in [season], most followed first. */
+    suspend fun season(season: AnimeSeason, limit: Int = 20, offset: Int = 0): KitsuListResponse =
+        client.get("$KITSU_BASE_URL/anime") {
+            header("User-Agent", "Mozilla/5.0")
+            header("Accept", "application/vnd.api+json")
+            parameter("filter[season]", season.name)
+            parameter("filter[seasonYear]", season.year)
             parameter("sort", "-userCount")
             parameter("page[limit]", limit)
             parameter("page[offset]", offset)
@@ -113,6 +118,17 @@ class KitsuApi(private val client: HttpClient) {
             header("User-Agent", "Mozilla/5.0")
             header("Accept", "application/vnd.api+json")
         }.body()
+}
+
+/** A quarter of the year, as anime seasons are named: winter starts in January, fall in October. */
+data class AnimeSeason(val name: String, val year: Int) {
+    companion object {
+        /** The season of [isoDate] (`YYYY-MM-DD`). */
+        fun of(isoDate: String): AnimeSeason {
+            val (year, month) = isoDate.split('-').map { it.toInt() }
+            return AnimeSeason(listOf("winter", "spring", "summer", "fall")[(month - 1) / 3], year)
+        }
+    }
 }
 
 @Serializable

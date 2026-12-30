@@ -1,6 +1,8 @@
 package dev.dogetime.data
 
 import dev.dogetime.domain.BrowseCategory
+import dev.dogetime.domain.animeAiringCategory
+import dev.dogetime.domain.animeSeasonCategory
 import dev.dogetime.domain.CastMember
 import dev.dogetime.domain.Episode
 import dev.dogetime.domain.LatestEpisode
@@ -27,9 +29,10 @@ class MediaRepository(
             MediaType.Movie, MediaType.Tv -> api.list(type, category.path, page).toPage { it.toMediaItem(type) }
         }
 
+    /** For anime, this season's most popular: Kitsu's own trending list is the all-time favorites. */
     suspend fun trending(type: MediaType): List<MediaItem> =
         when (type) {
-            MediaType.Anime -> trendingAnime()
+            MediaType.Anime -> browseAnime(animeSeasonCategory, page = 1).items
             MediaType.Movie, MediaType.Tv -> api.trending(type, page = 1).results.map { it.toMediaItem(type) }
         }
 
@@ -169,7 +172,11 @@ class MediaRepository(
         val offset = (page - 1) * pageSize
         val res = when (category.path) {
             "top_rated" -> kitsu.topRated(limit = pageSize, offset = offset)
-            "current" -> kitsu.currentlyAiring(limit = pageSize, offset = offset)
+            animeSeasonCategory.path -> {
+                val today = isoDate(Clock.System.now().toEpochMilliseconds())
+                kitsu.season(AnimeSeason.of(today), limit = pageSize, offset = offset)
+            }
+            animeAiringCategory.path -> kitsu.currentlyAiring(limit = pageSize, offset = offset)
             "upcoming" -> kitsu.upcoming(limit = pageSize, offset = offset)
             else -> kitsu.popular(limit = pageSize, offset = offset)
         }
@@ -177,11 +184,6 @@ class MediaRepository(
         val total = res.meta?.count ?: items.size
         val totalPages = (total + pageSize - 1) / pageSize
         return Page(items = items, page = page, totalPages = maxOf(1, totalPages))
-    }
-
-    private suspend fun trendingAnime(limit: Int = 20): List<MediaItem> {
-        val kitsu = requireNotNull(kitsuApi) { "KitsuApi is required for anime." }
-        return kitsu.trending(limit).data.mapNotNull { it.toMediaItem() }
     }
 
     private suspend fun detailsAnime(kitsuId: Int): MediaDetails {

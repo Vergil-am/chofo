@@ -96,6 +96,12 @@ data class BrowseCategory(
 
 val popularCategory = BrowseCategory("Popular", "popular")
 
+/** Anime that started this season (see `AnimeSeason`), most followed first. */
+val animeSeasonCategory = BrowseCategory("This Season", "season")
+
+/** Anime with new episodes coming out, whenever they started. */
+val animeAiringCategory = BrowseCategory("Currently Airing", "current")
+
 fun browseCategories(type: MediaType): List<BrowseCategory> = when (type) {
     MediaType.Movie -> listOf(
         popularCategory,
@@ -112,7 +118,8 @@ fun browseCategories(type: MediaType): List<BrowseCategory> = when (type) {
     MediaType.Anime -> listOf(
         popularCategory,
         BrowseCategory("Top Rated", "top_rated"),
-        BrowseCategory("Currently Airing", "current"),
+        animeSeasonCategory,
+        animeAiringCategory,
         BrowseCategory("Upcoming", "upcoming"),
     )
 }
