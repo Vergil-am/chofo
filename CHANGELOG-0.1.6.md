@@ -16,6 +16,7 @@
 ## Fixes
 
 - On Linux, fixed a crash that closed the app when a torrent had been used before some screens were drawn.
+- **Download Update** in Settings now gets the right file for your device. On Windows and Linux it used to open the Android one.
 
 ## Good to know
 

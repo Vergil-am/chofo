@@ -1,6 +1,8 @@
 package dev.dogetime.data
 
 import dev.dogetime.AppConfig
+import dev.dogetime.core.UpdateFile
+import dev.dogetime.core.updateFile
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.request.get
@@ -63,7 +65,7 @@ sealed interface UpdateStatus {
     data class Error(val message: String) : UpdateStatus
 }
 
-class UpdateChecker(private val httpClient: HttpClient) {
+class UpdateChecker(private val httpClient: HttpClient, private val file: UpdateFile = updateFile()) {
 
     suspend fun checkForUpdates(currentVersion: String = AppConfig.APP_VERSION): UpdateStatus {
         return try {
@@ -72,10 +74,9 @@ class UpdateChecker(private val httpClient: HttpClient) {
             val currentSemVer = SemVer.parse(currentVersion)
 
             if (latestSemVer > currentSemVer) {
-                val apkAsset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
-                val downloadUrl = apkAsset?.browserDownloadUrl
-                    ?: release.assets.firstOrNull()?.browserDownloadUrl
-                    ?: release.htmlUrl
+                // Without a file for this device, the release's page: never another system's file.
+                val fileName = file.pickFrom(release.assets.map { it.name })
+                val downloadUrl = release.assets.firstOrNull { it.name == fileName }?.browserDownloadUrl ?: release.htmlUrl
 
                 UpdateStatus.UpdateAvailable(
                     latestVersion = release.tagName,
