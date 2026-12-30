@@ -27,6 +27,11 @@ internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigato
                 webView.setOnTouchListener { _, _ -> true }
             }
         },
+        // The library only takes the page off the screen, which leaves its scripts running.
+        onDispose = { webView: WebView ->
+            webView.stopLoading()
+            webView.destroy()
+        },
     )
 }
 
