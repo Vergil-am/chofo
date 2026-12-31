@@ -105,7 +105,10 @@ internal class MpvVideoPlayerController(stream: CapturedStream, title: String) :
 
     private fun start(stream: CapturedStream, title: String) {
         val lib = Mpv.library.getOrElse {
-            throw IllegalStateException("Couldn't load libmpv. Install mpv, which includes it, then restart Chofo.", it)
+            // The Windows installer includes libmpv; elsewhere it may have to come from the system.
+            val fix = if (System.getProperty("os.name").startsWith("Windows")) "Install the latest version of Chofo again."
+            else "Install mpv, which includes it, then restart Chofo."
+            throw IllegalStateException("Couldn't load the video player (libmpv). $fix", it)
         }
         mpv = lib
         val h = lib.mpv_create() ?: throw IllegalStateException("mpv couldn't be created.")

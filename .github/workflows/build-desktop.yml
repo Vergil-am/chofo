@@ -57,6 +57,7 @@ jobs:
           7z e mpv-dev.7z -ocomposeApp/app-resources/windows/ "libmpv-2.dll" -r -y
           cp composeApp/app-resources/windows/libmpv-2.dll composeApp/app-resources/windows/mpv-2.dll
           rm -f mpv-dev.7z
+          bash scripts/download-windows-vulkan.sh
           echo "Bundled libraries in composeApp/app-resources/windows:"
           ls -lh composeApp/app-resources/windows/
 

@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEST_DIR="$ROOT_DIR/composeApp/app-resources/windows"
 
 mkdir -p "$DEST_DIR"
+bash "$SCRIPT_DIR/download-windows-vulkan.sh"
 
 if [ -f "$DEST_DIR/mpv-2.dll" ] && [ -f "$DEST_DIR/libmpv-2.dll" ]; then
     echo "Windows libmpv already present in $DEST_DIR"
