@@ -20,6 +20,13 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonArray
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefRendering
+import org.cef.handler.CefRenderHandlerAdapter
+import org.cef.handler.CefScreenInfo
+import java.awt.Point
+import java.awt.Rectangle
+import javax.swing.JPanel
 
 @Composable
 internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigator, hidden: Boolean, modifier: Modifier) {
@@ -27,19 +34,53 @@ internal actual fun PlainWebView(state: WebViewState, navigator: WebViewNavigato
     val url = (state.content as WebContent.Url).url
     val browser = remember { arrayOfNulls<KCEFBrowser>(1) }
     DisposableEffect(browser) {
-        onDispose { browser[0]?.dispose() }
+        onDispose {
+            // One in a window can't be closed for sure (see below), so its page is replaced by an empty one.
+            if (!hidden) browser[0]?.loadURL(KCEFBrowser.BLANK_URI)
+            browser[0]?.dispose()
+        }
     }
     WebView(
         state = state,
         navigator = navigator,
         modifier = modifier,
-        onCreated = { created: KCEFBrowser -> browser[0] = created },
+        onCreated = { created: KCEFBrowser ->
+            browser[0] = created
+            // The library closes the browser before the call above, which JCEF refuses without this, and it then
+            // ignores that call: the page would run until the app is closed. Not for one in a window, as JCEF
+            // may ask the app's window to close along with it.
+            if (hidden) created.setCloseAllowed()
+        },
         // The library's own browser forgets its cookies; this one keeps them for the next check.
-        factory = { param -> param.client.createBrowser(url, param.rendering, param.transparent) },
+        factory = { param ->
+            if (hidden) {
+                param.client.createBrowser(url, CefRendering.CefRenderingWithHandler(UnseenPage, JPanel()), param.transparent)
+                    .also { it.createImmediately() } // nothing on screen would start it
+            } else {
+                param.client.createBrowser(url, param.rendering, param.transparent)
+            }
+        },
     )
 }
 
-/** The browser draws its own window, which can't be covered: it's shrunk to a dot, as in the player's page. */
+/**
+ * Lets Chromium run a page without a window. A normal one is a window of its own, which Compose can neither
+ * cover nor make transparent. What it draws is dropped; to the site, it's a page of an ordinary size.
+ */
+private object UnseenPage : CefRenderHandlerAdapter() {
+    private val bounds = Rectangle(0, 0, 1280, 720)
+
+    override fun getViewRect(browser: CefBrowser?) = Rectangle(bounds)
+
+    override fun getScreenInfo(browser: CefBrowser?, screenInfo: CefScreenInfo): Boolean {
+        screenInfo.Set(1.0, 24, 8, false, Rectangle(bounds), Rectangle(bounds))
+        return true
+    }
+
+    override fun getScreenPoint(browser: CefBrowser?, viewPoint: Point) = Point(viewPoint)
+}
+
+/** Only for what's shown while the web engine starts: the page itself isn't on screen, see [UnseenPage]. */
 internal actual val HiddenPageModifier: Modifier = Modifier.size(1.dp).alpha(0f)
 
 /** Asked from Chromium's developer tools: JCEF's own cookie manager leaves partitioned cookies out. */

@@ -40,13 +40,15 @@ actual fun PlayerWebView(
         }
     }
 
-    // The library only disposes the client when the WebView leaves the screen, which leaves the
-    // browser running, so it is closed here too. Only ever when leaving the screen: closing a
-    // browser that is still on screen makes Chromium close the app window.
+    // The library's own closing leaves the browser running when the WebView leaves the screen, and can make
+    // the one here do nothing. So the page is replaced by an empty one first, or the site would go on playing
+    // until the app is closed. Only ever when leaving the screen: closing a browser that is still on screen
+    // makes Chromium close the app window.
     DisposableEffect(browser) {
         onDispose {
             browser.current?.let {
                 PlayerLog.log("closing player page")
+                it.loadURL(KCEFBrowser.BLANK_URI)
                 it.dispose()
             }
         }

@@ -37,6 +37,11 @@ actual fun PlayerWebView(
         navigator = navigator,
         modifier = modifier,
         onCreated = { webView: WebView -> webView.addAutoPlayScript() },
+        // The library only takes the page off the screen, which leaves the site playing.
+        onDispose = { webView: WebView ->
+            webView.stopLoading()
+            webView.destroy()
+        },
         platformWebViewParams = PlatformWebViewParams(client = client),
     )
 }
