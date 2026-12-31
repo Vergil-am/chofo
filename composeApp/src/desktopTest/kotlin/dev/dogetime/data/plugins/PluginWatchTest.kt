@@ -20,6 +20,9 @@ import dev.dogetime.domain.WatchTarget
 import dev.dogetime.plugins.PluginEnvironment
 import dev.dogetime.plugins.PluginManager
 import dev.dogetime.plugins.createPluginEngine
+import dev.dogetime.domain.RememberedStream
+import dev.dogetime.ui.watch.StreamPreloader
+import dev.dogetime.ui.watch.TitleStreams
 import dev.dogetime.ui.watch.WatchStep
 import dev.dogetime.ui.watch.WatchUiState
 import dev.dogetime.ui.watch.WatchViewModel
@@ -71,6 +74,9 @@ class PluginWatchTest {
     /** VidSite's site answers only once this is completed: a slow plugin. */
     private val vidSiteAnswers = CompletableDeferred<Unit>()
 
+    /** How often the Mixed plugin ran. */
+    @Volatile private var mixedAsked = 0
+
     private val client = HttpClient(MockEngine) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         engine {
@@ -107,6 +113,16 @@ class PluginWatchTest {
                         "module.exports = { getStreams: async () => { const r = await fetch('https://site.example.net/'); " +
                             "return r.ok ? [{ name: 'Guarded', url: 'https://cdn.example.com/guarded.mp4', quality: '1080p' }] : []; } };",
                     )
+                    "https://mixed.example.org/manifest.json" -> respond(
+                        """{"name":"Mixed","version":"1.0.0","scrapers":[
+                           {"id":"mixed","name":"Mixed","version":"1.0.0","filename":"mixed.js","supportedTypes":["movie"],"enabled":true}]}""",
+                    ).also { mixedAsked = 0 }
+                    "https://mixed.example.org/mixed.js" -> respond(
+                        "module.exports = { getStreams: async () => { await fetch('https://mixed.example.org/ask'); return [" +
+                            "{ name: 'Link', url: 'https://cdn.example.com/link.mp4', quality: '1080p' }, " +
+                            "{ name: 'Magnet', url: 'magnet:?xt=urn:btih:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', quality: '1080p' }]; } };",
+                    )
+                    "https://mixed.example.org/ask" -> respond("ok").also { mixedAsked++ }
                     "https://site.example.net/" ->
                         if ("cf_clearance=yes" in request.headers["Cookie"].orEmpty()) respond("film")
                         else respond("Just a moment...", HttpStatusCode.Forbidden, headersOf("cf-mitigated", "challenge"))
@@ -130,7 +146,7 @@ class PluginWatchTest {
     private val viewModels = mutableListOf<WatchViewModel>()
     private val subtitles = SubtitleDownloader(OpenSubtitlesApi(client), SubdlApi(client), YtsSubsApi(client), StremioSubtitlesApi(client))
 
-    private fun watch(resume: Boolean = false, autoPlay: AutoPlaySetup? = null) = WatchViewModel(
+    private fun watch(resume: Boolean = false, autoPlay: AutoPlaySetup? = null, torrents: Boolean = true, found: TitleStreams? = null) = WatchViewModel(
         target = target,
         title = "Fight Club",
         mediaItem = movie,
@@ -146,6 +162,8 @@ class PluginWatchTest {
         plugins = PluginStreams(plugins),
         autoPlay = autoPlay,
         siteAccess = SiteAccess(checks, prompt),
+        torrentsEnabled = flowOf(torrents),
+        found = found,
     ).also { viewModels += it }
 
     private suspend fun WatchViewModel.until(predicate: (WatchUiState) -> Boolean): WatchUiState =
@@ -164,10 +182,11 @@ class PluginWatchTest {
         plugins.addRepository("https://plugins.example.com/manifest.json")
 
         val vm = watch()
-        // Two providers: "Torrents" (the add-ons) and one "Direct links" for every plugin.
+        // Two providers: one "Direct links" for every plugin, and "Torrents" (the add-ons).
         val addons = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons
-        assertEquals(listOf("Torrents", "Direct links"), addons.map { it.name })
-        val provider = addons.last()
+        assertEquals(listOf("Direct links", "Torrents"), addons.map { it.name })
+        val provider = addons.first()
+        assertEquals("Direct links", vm.until { it.provider != null }.provider?.name, "what the list opens on")
 
         vm.selectProvider(provider)
         // OtherSite answers first: its streams show while VidSite is still searching.
@@ -207,7 +226,7 @@ class PluginWatchTest {
         plugins.addRepository("https://plugins.example.com/manifest.json")
         plugins.state.value.scrapers.filter { it.id != "broken" }.forEach { plugins.setScraperEnabled(it.key, false) }
         val vm = watch()
-        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last()
+        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.first()
         vm.selectProvider(provider)
         val error = assertIs<UiState.Error>(vm.until { it.provider?.id == provider.id && it.torrents !is UiState.Loading }.torrents)
         assertTrue("site changed" in error.message, error.message)
@@ -219,7 +238,7 @@ class PluginWatchTest {
     fun aSiteIsUnlockedFromTheListAndItsStreamsJoin() = runBlocking {
         plugins.addRepository("https://guarded.example.org/manifest.json")
         val vm = watch()
-        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last()
+        val provider = vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.first()
         vm.selectProvider(provider)
         // The hidden page didn't get through in time: the list is done without it, and names the site.
         val blocked = vm.until { it.blockedSites.isNotEmpty() && it.provider?.id == provider.id && it.torrents is UiState.Success && !it.torrentsLoadingMore }
@@ -275,7 +294,7 @@ class PluginWatchTest {
         plugins.addRepository("https://guarded.example.org/manifest.json")
         val vm = watch()
         launch { withTimeout(10_000) { prompt.unseen.first { it.isNotEmpty() } }.single().answer(passed) }
-        vm.selectProvider(vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.last())
+        vm.selectProvider(vm.until { s -> !s.isCheckingRemembered && s.addons.any { it.name == "Direct links" } }.addons.first())
         val done = vm.until { "GuardedSite" in it.names() }
         assertTrue(done.blockedSites.isEmpty())
         withTimeout(2_000) { prompt.unseen.first { it.isEmpty() } }
@@ -307,6 +326,99 @@ class PluginWatchTest {
         val state = watch().until { !it.isCheckingRemembered }
         delay(300)
         assertTrue(state.addons.none { it.name == "Direct links" })
+    }
+
+    @Test
+    fun withTorrentsOffOnlyLinksAreListedAndPlayed() = runBlocking {
+        plugins.addRepository("https://mixed.example.org/manifest.json")
+        fun streams(state: WatchUiState) = (state.torrents as UiState.Success).data.map { it.isTorrent }
+        assertEquals(listOf(false, true), streams(watch().until { it.torrents is UiState.Success && !it.torrentsLoadingMore }).sorted())
+
+        val off = watch(torrents = false).until { it.torrents is UiState.Success && !it.torrentsLoadingMore }
+        assertEquals(listOf("Direct links"), off.addons.map { it.name })
+        assertEquals(listOf(false), streams(off))
+
+        // Nor is one resumed that was watched before they were turned off.
+        history.saveProgress(target, movie, 600_000, 8_000_000, stream = RememberedStream(RememberedStream.Kind.Torrent, magnet = "magnet:?xt=urn:btih:abc"))
+        val resumed = watch(resume = true, torrents = false).until { !it.isCheckingRemembered }
+        assertEquals(WatchStep.Torrents, resumed.step)
+    }
+
+    private val linkTests = java.util.concurrent.atomic.AtomicInteger()
+    private val setup = AutoPlaySetup(flowOf(true), flowOf(1080), 1080, { linkTests.incrementAndGet(); LinkTest(9_000_000, streamBytesPerSecond = 1_000_000) })
+    private var time = System.currentTimeMillis()
+
+    private fun preloader() = StreamPreloader(
+        create = { target, type, scope ->
+            TitleStreams(target, type, scope, TorrentioApi(client), StreamAddonRepository(db.preferenceDao(), client), PluginStreams(plugins), flowOf(false))
+        },
+        setup = { setup },
+        now = { time },
+    )
+
+    private suspend fun <T> onMain(block: suspend () -> T): T = kotlinx.coroutines.withContext(Dispatchers.Main) { block() }
+
+    @Test
+    fun playUsesWhatWasFoundOnTheTitlesPage() = runBlocking {
+        plugins.addRepository("https://mixed.example.org/manifest.json")
+        val preloader = preloader()
+        onMain { preloader.prepare(target, MediaType.Movie, 139) }
+        withTimeout(10_000) { while (linkTests.get() == 0) delay(20) }
+        delay(3_000) // it settles on the best links
+        assertEquals(1, mixedAsked)
+
+        val found = onMain { preloader.take(target, MediaType.Movie) }
+        val vm = watch(autoPlay = setup, torrents = false, found = found)
+        val step = withTimeout(1_000) { vm.state.first { it.step is WatchStep.Torrent } }.step as WatchStep.Torrent
+        assertEquals("https://cdn.example.com/link.mp4", step.pick.directUrl)
+        assertEquals(1, mixedAsked, "the plugin isn't asked again")
+        assertEquals(1, linkTests.get(), "nor the link tested again")
+        onMain { preloader.stop() }
+    }
+
+    @Test
+    fun theUserCanChooseASourceWhileOneIsLookedFor() = runBlocking {
+        plugins.addRepository("https://mixed.example.org/manifest.json")
+        val testing = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val slow = AutoPlaySetup(flowOf(true), flowOf(1080), 1080, { testing.complete(Unit); finish.await(); LinkTest(9_000_000, streamBytesPerSecond = 1_000_000) })
+        val vm = watch(autoPlay = slow)
+        withTimeout(10_000) { testing.await() }
+        vm.chooseSource()
+        val list = vm.until { it.step == WatchStep.Torrents }
+        assertEquals("Direct links", list.provider?.name)
+        // The stream that would have played doesn't open over the list any more.
+        finish.complete(Unit)
+        delay(500)
+        assertEquals(WatchStep.Torrents, vm.state.value.step)
+        assertTrue(!vm.state.value.isAutoPlaying && !vm.state.value.canTryAnother)
+    }
+
+    @Test
+    fun aPlayersStreamsOutlastTheNextTitlesPreparation() = runBlocking {
+        plugins.addRepository("https://mixed.example.org/manifest.json")
+        val preloader = preloader()
+        val found = onMain { preloader.take(target, MediaType.Movie) }
+        val vm = watch(torrents = false, found = found)
+        onMain {
+            // Another title's page takes the preloader over while this one is playing.
+            preloader.take(WatchTarget.Movie(551, imdbId = "tt0000551"), MediaType.Movie).release()
+        }
+        vm.until { it.torrents is UiState.Success && !it.torrentsLoadingMore }
+        vm.loadTorrents()
+        vm.until { it.torrents is UiState.Success && !it.torrentsLoadingMore && mixedAsked >= 2 }
+        onMain { preloader.stop() }
+    }
+
+    @Test
+    fun streamsFoundLongAgoAreLookedForAgain() = runBlocking {
+        val preloader = preloader()
+        val first = onMain { preloader.take(target, MediaType.Movie) }
+        time = first.startedAt
+        assertTrue(first === onMain { preloader.take(target, MediaType.Movie) })
+        time += 11 * 60_000L
+        assertTrue(first !== onMain { preloader.take(target, MediaType.Movie) }, "its links may have expired")
+        onMain { preloader.stop() }
     }
 
     private companion object {

@@ -1,10 +1,23 @@
 package dev.dogetime.ui.watch
 
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import dev.dogetime.ui.components.LocalIsTv
 import dev.dogetime.AppTheme
 import dev.dogetime.ChofoTheme
 import org.jetbrains.skia.Bitmap
@@ -13,12 +26,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+@OptIn(androidx.compose.ui.InternalComposeUiApi::class)
 class TitleLoadingTest {
     private var stage by mutableStateOf<LoadingStage?>(LoadingStage.Finding)
     private val scene = ImageComposeScene(400, 300, Density(1f)) {
-        ChofoTheme(AppTheme.Midnight) { TitleLoading(stage, null, "The Film", TitleArt(null, null), null, onBack = {}) }
+        ChofoTheme(AppTheme.Midnight) { TitleLoading(stage, null, "The Film", TitleArt(null, null), null, onBack = {}, onChooseSource = { chosen++ }) }
     }
 
+    private var chosen = 0
     private var now = 0L
 
     /** How many bright pixels the name has: the filled part. */
@@ -52,6 +67,49 @@ class TitleLoadingTest {
             assertEquals(0, bright(18_000))
         } finally {
             scene.close()
+        }
+    }
+
+    private fun click(x: Float, y: Float) {
+        listOf(PointerEventType.Move, PointerEventType.Press, PointerEventType.Release).forEach { scene.sendPointerEvent(it, Offset(x, y)) }
+    }
+
+    @Test
+    fun aSourceCanBeChosenUntilItPlays() {
+        try {
+            bright(400)
+            click(330f, 28f)
+            assertEquals(1, chosen)
+            stage = LoadingStage.Ready
+            bright(500) // fading away
+            click(330f, 28f)
+            assertEquals(1, chosen)
+        } finally {
+            scene.close()
+        }
+    }
+
+    @Test
+    fun aRemoteReachesTheButtonOverThePlayer() {
+        val player = FocusRequester()
+        val tv = ImageComposeScene(400, 300, Density(1f)) {
+            CompositionLocalProvider(LocalIsTv provides true) {
+                ChofoTheme(AppTheme.Midnight) {
+                    Box(Modifier.fillMaxSize().focusRequester(player).focusable())
+                    TitleLoading(LoadingStage.Opening, null, "The Film", TitleArt(null, null), null, onBack = {}, onChooseSource = { chosen++ })
+                }
+            }
+        }
+        try {
+            fun frames(from: Long, to: Long) = (from until to step 20).forEach { tv.render(it * 1_000_000); Thread.sleep(5) }
+            frames(0, 600)
+            player.requestFocus()
+            frames(600, 1_600)
+            tv.sendKeyEvent(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+            tv.sendKeyEvent(KeyEvent(Key.Enter, KeyEventType.KeyUp))
+            assertEquals(1, chosen)
+        } finally {
+            tv.close()
         }
     }
 

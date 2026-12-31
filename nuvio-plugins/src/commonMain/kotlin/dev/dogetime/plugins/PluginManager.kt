@@ -32,8 +32,8 @@ interface PluginStorage {
  * The plugin repositories the user added, their plugins, and running them.
  *
  * Loads the saved state when created, then refreshes repositories that are older than
- * [REFRESH_AFTER_MS]. On the very first run (nothing saved yet) it adds [defaultRepositories]
- * instead. Defaults that came in a later version ([laterDefaults]) are added once to installs
+ * [REFRESH_AFTER_MS]. On the very first run (nothing saved yet) it adds [firstRunRepositories]
+ * instead, until [chooseDefaults] says otherwise. Defaults that came in a later version ([laterDefaults]) are added once to installs
  * that already exist. All keys it writes start with [STORAGE_PREFIX].
  */
 class PluginManager(
@@ -41,13 +41,15 @@ class PluginManager(
     private val storage: PluginStorage,
     private val engine: PluginEngine?,
     scope: CoroutineScope,
-    /** Manifest links added on the first run; a removed one stays removed (see [restoreDefaults]). */
+    /** The built-in manifest links, in their order; a removed one stays removed (see [restoreDefaults]). */
     val defaultRepositories: List<String> = emptyList(),
     /**
      * The [defaultRepositories] added after the first version: an existing install gets each one
      * once (it never had the first-run defaults' chance at it); removing it afterwards sticks.
      */
     private val laterDefaults: List<String> = emptyList(),
+    /** The [defaultRepositories] added without asking on the first run. */
+    private val firstRunRepositories: List<String> = defaultRepositories,
 ) {
     private val _state = MutableStateFlow(PluginsState())
     val state: StateFlow<PluginsState> = _state.asStateFlow()
@@ -64,6 +66,9 @@ class PluginManager(
     private val loaded = CompletableDeferred<Unit>()
     private val mutex = Mutex()
     private val codeMutex = Mutex()
+
+    /** Held while built-in repositories are added or taken away, so a choice isn't undone by a download that was running. */
+    private val defaultsMutex = Mutex()
     private val codeCache = mutableMapOf<String, String>()
     private val animeLookup = AnimeLookup(http)
 
@@ -80,9 +85,15 @@ class PluginManager(
             if (engine == null) return@launch
             // Nothing is saved until a repository is added, so an offline first run tries again next time.
             if (firstRun) {
-                restoreDefaults()
+                defaultsMutex.withLock {
+                    // Unless the user chose meanwhile.
+                    if (storage.read(KEY_CHOSEN) == null && storage.read(KEY_STATE) == null) addDefaults(firstRunRepositories)
+                }
             } else {
-                addLaterDefaults()
+                defaultsMutex.withLock {
+                    addDefaults(chosen())
+                    addLaterDefaults()
+                }
                 refreshAll(onlyStale = true)
             }
         }
@@ -134,10 +145,46 @@ class PluginManager(
      */
     suspend fun restoreDefaults() {
         loaded.await()
-        for (url in defaultRepositories) {
-            if (_state.value.repositories.any { it.manifestUrl == url }) continue
+        defaultsMutex.withLock { addDefaults(defaultRepositories) }
+    }
+
+    /**
+     * Keeps exactly [urls] of the [defaultRepositories]: the ones missing are added, the others removed. One
+     * that can't be downloaded now is tried again at the next launch. Repositories the user added stay.
+     */
+    suspend fun chooseDefaults(urls: Collection<String>) {
+        loaded.await()
+        val wanted = defaultRepositories.filter { it in urls }
+        // Before waiting for a running download: it's what counts if the app is closed meanwhile.
+        storage.write(KEY_CHOSEN, json.encodeToString(wanted))
+        defaultsMutex.withLock {
+            // All of them were just offered.
+            markOffered(laterDefaults)
+            // Saved even when nothing is chosen, so the next launch isn't a first run again.
+            mutex.withLock { save(_state.value) }
+            _state.value.repositories.map { it.manifestUrl }.filter { it in defaultRepositories && it !in wanted }.forEach { removeRepository(it) }
+            addDefaults(wanted)
+        }
+    }
+
+    /** The chosen repositories that aren't installed yet. */
+    private suspend fun chosen(): List<String> =
+        storage.read(KEY_CHOSEN)?.let { runCatching { json.decodeFromString<List<String>>(it) }.getOrNull() }.orEmpty()
+
+    private suspend fun noLongerWaiting(url: String) {
+        val waiting = chosen()
+        if (url in waiting) storage.write(KEY_CHOSEN, json.encodeToString(waiting - url))
+    }
+
+    private suspend fun addDefaults(urls: List<String>) {
+        for (url in urls) {
+            if (_state.value.repositories.any { it.manifestUrl == url }) {
+                noLongerWaiting(url)
+                continue
+            }
             try {
                 fetchRepository(url)
+                noLongerWaiting(url)
                 if (url in laterDefaults) markOffered(listOf(url))
             } catch (e: CancellationException) {
                 throw e
@@ -356,6 +403,7 @@ class PluginManager(
         const val STORAGE_PREFIX = "nuvio_plugins_"
         private const val KEY_STATE = STORAGE_PREFIX + "state"
         private const val KEY_CODE = STORAGE_PREFIX + "code:"
+        private const val KEY_CHOSEN = STORAGE_PREFIX + "chosen_defaults"
         private const val KEY_OFFERED = STORAGE_PREFIX + "later_defaults_offered"
         const val REFRESH_AFTER_MS = 6 * 60 * 60 * 1000L
         private val json = Json { ignoreUnknownKeys = true }

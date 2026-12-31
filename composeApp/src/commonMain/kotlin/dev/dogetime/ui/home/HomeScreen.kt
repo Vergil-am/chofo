@@ -114,6 +114,8 @@ fun HomeScreen(
     continueActions: ContinueWatchingActions? = null,
     /** Room for the side rail: the hero runs under it, everything else starts after it. */
     startInset: Dp = 0.dp,
+    /** Something to tell the user, shown between the hero and the rows. */
+    banner: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val content by viewModel.state.collectAsState()
     val watchlist by viewModel.watchlist.collectAsState()
@@ -160,6 +162,10 @@ fun HomeScreen(
                         )
                     }
                 }
+
+            if (banner != null) {
+                item(key = "banner") { banner(rowModifier.padding(horizontal = 16.dp)) }
+            }
 
             if (watchHistory.isNotEmpty()) {
                 item {

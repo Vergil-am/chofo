@@ -176,18 +176,8 @@ internal fun LazyListScope.detailsSection(
                         .initialFocus()
                     val isMovie = media.type == MediaType.Movie || (media.type == MediaType.Anime && details.seasons.isEmpty())
                     val downloadedEpisodes = LocalDownloadedEpisodes.current
-                    // Watch history decides first: the episode in progress, or the next one.
-                    // Without any, the earliest downloaded episode, else the first.
-                    val targetEp = playButton?.let { it.season to it.episode }
-                        ?: downloadedEpisodes.filter { it.first == media.id }.map { it.second }.minWithOrNull(compareBy({ it.first }, { it.second }))
-                        ?: ((details.seasons.map { it.number }.filter { it > 0 }.minOrNull() ?: 1) to 1)
-                    // What Play plays, and its title. Null until the show's seasons are loaded.
-                    val playTarget: Pair<WatchTarget, String>? = when {
-                        isMovie -> WatchTarget.Movie(media.id, kitsuId = details.kitsuId) to media.title
-                        details.seasons.isNotEmpty() ->
-                            WatchTarget.Episode(media.id, targetEp.first, targetEp.second) to "${media.title} S${targetEp.first}E${targetEp.second}"
-                        else -> null
-                    }
+                    val targetEp = episodeToPlay(details, playButton, downloadedEpisodes)
+                    val playTarget = playTarget(details, playButton, downloadedEpisodes)
                     val primaryButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                     if (isMovie) {
                         val isDownloaded = media.id in LocalDownloadedMediaIds.current
@@ -492,5 +482,28 @@ private fun WatchlistButton(control: WatchlistControl) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Watch history decides first: the episode in progress, or the next one. Without any, the earliest
+ * downloaded episode, else the first.
+ */
+private fun episodeToPlay(details: MediaDetails, playButton: PlayButton?, downloaded: Set<Pair<Int, Pair<Int, Int>>>): Pair<Int, Int> =
+    playButton?.let { it.season to it.episode }
+        ?: downloaded.filter { it.first == details.item.id }.map { it.second }.minWithOrNull(compareBy({ it.first }, { it.second }))
+        ?: ((details.seasons.map { it.number }.filter { it > 0 }.minOrNull() ?: 1) to 1)
+
+/** What Play plays, and its title. Null until the show's seasons are loaded. */
+internal fun playTarget(details: MediaDetails, playButton: PlayButton?, downloaded: Set<Pair<Int, Pair<Int, Int>>>): Pair<WatchTarget, String>? {
+    val media = details.item
+    return when {
+        media.type == MediaType.Movie || (media.type == MediaType.Anime && details.seasons.isEmpty()) ->
+            WatchTarget.Movie(media.id, kitsuId = details.kitsuId) to media.title
+        details.seasons.isNotEmpty() -> {
+            val (season, episode) = episodeToPlay(details, playButton, downloaded)
+            WatchTarget.Episode(media.id, season, episode) to "${media.title} S${season}E$episode"
+        }
+        else -> null
     }
 }

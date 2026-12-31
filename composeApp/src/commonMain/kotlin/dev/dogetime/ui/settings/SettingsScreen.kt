@@ -87,6 +87,8 @@ fun SettingsScreen(
         StreamAddonsSection(viewModel = streamAddonsViewModel)
         plugins?.let { dev.dogetime.ui.settings.plugins.PluginsSection(it, siteAccess = siteAccess) } // nuvio-plugins
 
+        TorrentsSection(streams)
+        Spacer(Modifier.height(36.dp))
         AutoPlaySection(streams)
         Spacer(Modifier.height(36.dp))
         SubtitleLanguageSection(streams.subtitleLanguage, streams.onSubtitleLanguageChange)

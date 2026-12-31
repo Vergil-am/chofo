@@ -80,10 +80,27 @@ class StreamPreferences(
     /** The qualities the screen can show. */
     val qualities: List<Int> = PREFERRED_QUALITIES,
     val subtitleLanguage: SubtitleLanguage? = null,
+    val torrents: Boolean = true,
+    val onTorrentsChange: (Boolean) -> Unit = {},
     val onAutoPlayChange: (Boolean) -> Unit = {},
     val onQualityChange: (Int) -> Unit = {},
     val onSubtitleLanguageChange: (SubtitleLanguage?) -> Unit = {},
 )
+
+/** Whether torrents are used at all. */
+@Composable
+internal fun TorrentsSection(preferences: StreamPreferences) {
+    SectionHeader(
+        "Torrents",
+        "Lists and plays torrents next to direct links. While one plays, others sharing it can see your IP address. " +
+            "Off, stream add-ons aren't asked. Downloads you already have stay",
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(true, false).forEach { option ->
+            FilterChip(selected = option == preferences.torrents, onClick = { preferences.onTorrentsChange(option) }, label = { Text(if (option) "On" else "Off") })
+        }
+    }
+}
 
 /** Whether Play picks the stream, and the quality it looks for. */
 @OptIn(ExperimentalLayoutApi::class)

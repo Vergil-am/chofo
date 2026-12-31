@@ -2,12 +2,14 @@ package dev.dogetime.data
 
 import dev.dogetime.data.local.PreferenceDao
 import dev.dogetime.data.local.PreferenceEntity
+import dev.dogetime.data.sync.AccountRepository
 import dev.dogetime.domain.DEFAULT_PREFERRED_QUALITY
 import dev.dogetime.domain.PREFERRED_QUALITIES
 import dev.dogetime.domain.SubtitleLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -46,6 +48,23 @@ class PreferencesRepository(
 
     fun setPreferredQuality(height: Int) = save(KEY_QUALITY, height.toString(), "the preferred quality")
 
+    /** Whether torrents are listed and played. On for installs from before this could be chosen. */
+    fun observeTorrentsEnabled(): Flow<Boolean> = dao.observe(KEY_TORRENTS).map { it != "false" }
+
+    fun setTorrentsEnabled(enabled: Boolean) = save(KEY_TORRENTS, enabled.toString(), "the torrents setting")
+
+    /** Whether the first launch's questions were answered, or the app was already in use before they existed. */
+    fun observeSetupDone(): Flow<Boolean> =
+        combine(dao.observe(KEY_SETUP), dao.observe(AccountRepository.KEY_ONBOARDING)) { setup, account -> setup == "done" || account == "done" }
+
+    /** Saves the first launch's answers. [quality] is one of [PREFERRED_QUALITIES]. */
+    suspend fun finishSetup(quality: Int, subtitles: SubtitleLanguage?, torrents: Boolean) {
+        dao.upsert(PreferenceEntity(KEY_QUALITY, quality.toString()))
+        dao.upsert(PreferenceEntity(KEY_SUBTITLE_LANGUAGE, subtitles?.code.orEmpty()))
+        dao.upsert(PreferenceEntity(KEY_TORRENTS, torrents.toString()))
+        dao.upsert(PreferenceEntity(KEY_SETUP, "done"))
+    }
+
     /** The language subtitles are turned on in by themselves, or null to leave them alone. */
     fun observeSubtitleLanguage(): Flow<SubtitleLanguage?> = dao.observe(KEY_SUBTITLE_LANGUAGE).map(SubtitleLanguage::ofCode)
 
@@ -71,6 +90,8 @@ class PreferencesRepository(
         private const val KEY_SPEED_TEST = "speed_test_enabled"
         private const val KEY_AUTO_PLAY = "auto_play_enabled"
         private const val KEY_QUALITY = "preferred_quality"
+        private const val KEY_TORRENTS = "torrents_enabled"
+        private const val KEY_SETUP = "setup"
         private const val KEY_SUBTITLE_LANGUAGE = "subtitle_language"
 
         const val DEFAULT_TORRENT_BUFFER_SECONDS = 15

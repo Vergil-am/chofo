@@ -12,7 +12,7 @@ import kotlinx.coroutines.cancel
 abstract class ViewModel {
     protected val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
-    fun clear() {
+    open fun clear() {
         scope.cancel()
     }
 }

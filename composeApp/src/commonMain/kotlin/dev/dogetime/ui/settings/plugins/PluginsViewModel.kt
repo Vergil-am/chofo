@@ -66,7 +66,7 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
         }
     }
 
-    /** Whether a built-in repository was removed, so "Restore" has something to do. */
+    /** Whether a built-in repository isn't there, so there's something to add. */
     fun hasMissingDefaults(state: PluginsState): Boolean =
         manager.defaultRepositories.any { url -> state.repositories.none { it.manifestUrl == url } }
 
@@ -80,7 +80,7 @@ class PluginsViewModel(private val manager: PluginManager) : ViewModel() {
             _ui.update {
                 it.copy(
                     isAdding = false,
-                    notice = if (added > 0) "Restored $added repositor${if (added == 1) "y" else "ies"}" else null,
+                    notice = if (added > 0) "Added $added repositor${if (added == 1) "y" else "ies"}" else null,
                     error = if (added == 0) "Couldn't download the built-in repositories. Check your connection." else null,
                 )
             }

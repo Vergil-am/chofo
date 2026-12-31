@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +65,7 @@ import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.domain.withMetadata
 import dev.dogetime.ui.components.ErrorBox
+import dev.dogetime.ui.components.LocalDownloadedEpisodes
 
 @Composable
 fun DetailsScreen(
@@ -84,6 +86,8 @@ fun DetailsScreen(
     initialItem: MediaItem? = null,
     watchlist: WatchlistRepository? = null,
     nextEpisodes: NextEpisodeFinder? = null,
+    /** What Play would play is known: its streams can be looked for already. */
+    onReadyToPlay: suspend (target: WatchTarget, title: String, details: MediaDetails) -> Unit = { _, _, _ -> },
 ) {
     // Keyed by type and id, so opening a different title gets a fresh ViewModel.
     val viewModel = remember(type, id) { DetailsViewModel(repository, favorites, type, id, watchHistory, watchlist, nextEpisodes) }
@@ -96,6 +100,13 @@ fun DetailsScreen(
     val episodeProgress by viewModel.episodeProgress.collectAsState()
     val watchStatus by viewModel.watchStatus.collectAsState()
     val playButton by viewModel.playButton.collectAsState()
+
+    val loaded = (state as? UiState.Success)?.data
+    val upNext = loaded?.let { playTarget(it, playButton, LocalDownloadedEpisodes.current) }
+    LaunchedEffect(upNext) {
+        // With the same ids as Play passes on, or it wouldn't be recognized as the same title.
+        if (upNext != null) onReadyToPlay(upNext.first.withMetadata(imdbId = loaded.imdbId, kitsuId = loaded.kitsuId), upNext.second, loaded)
+    }
 
     val detailsData = (state as? UiState.Success)?.data ?: initialItem?.let {
         MediaDetails(

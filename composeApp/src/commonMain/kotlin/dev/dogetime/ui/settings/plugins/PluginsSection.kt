@@ -223,7 +223,7 @@ fun PluginsSection(
         } }
         siteAccess?.let { SiteChecksList(it) }
         if (viewModel.hasMissingDefaults(plugins)) {
-            TextButton(onClick = viewModel::restoreDefaults, enabled = !ui.isAdding) { Text("Restore the built-in repositories") }
+            TextButton(onClick = viewModel::restoreDefaults, enabled = !ui.isAdding) { Text("Add all built-in repositories") }
         }
     }
     Spacer(Modifier.height(36.dp))

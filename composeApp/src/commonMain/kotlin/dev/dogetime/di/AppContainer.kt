@@ -1,6 +1,12 @@
 package dev.dogetime.di
 
 import dev.dogetime.core.TorrentDownloadManager
+import dev.dogetime.core.Torrents
+import dev.dogetime.domain.MediaType
+import dev.dogetime.domain.WatchTarget
+import dev.dogetime.ui.setup.SetupChoices
+import dev.dogetime.ui.watch.StreamPreloader
+import dev.dogetime.ui.watch.TitleStreams
 import dev.dogetime.core.isMeteredConnection
 import dev.dogetime.core.screenHeightPixels
 import dev.dogetime.core.torrentSpeedSamples
@@ -25,6 +31,7 @@ import dev.dogetime.data.TmdbApi
 import dev.dogetime.data.TorrentioApi
 import dev.dogetime.data.addons.StreamAddonRepository
 import dev.dogetime.data.plugins.DefaultPluginRepositories // nuvio-plugins
+import dev.dogetime.data.plugins.FirstRunPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.LaterDefaultPluginRepositories // nuvio-plugins
 import dev.dogetime.data.plugins.PluginLaunchCheck // nuvio-plugins
 import dev.dogetime.data.plugins.PluginStreams // nuvio-plugins
@@ -57,6 +64,7 @@ import dev.dogetime.navigation.Destination
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,6 +91,7 @@ class AppContainer {
         appScope, // nuvio-plugins
         DefaultPluginRepositories, // nuvio-plugins
         LaterDefaultPluginRepositories, // nuvio-plugins
+        FirstRunPluginRepositories, // nuvio-plugins
     ) // nuvio-plugins
     val pluginLaunchCheck = PluginLaunchCheck(plugins, siteAccess.blocked) // nuvio-plugins
     val subdl: SubdlApi = SubdlApi(httpClient, kitsuMapping)
@@ -161,6 +170,50 @@ class AppContainer {
         subtitleLanguage = preferences.observeSubtitleLanguage(),
     )
 
+    private fun autoPlaySetup() = AutoPlaySetup(
+        enabled = preferences.observeAutoPlayEnabled(),
+        preferredQuality = preferences.observePreferredQuality(),
+        screenHeight = screenHeightPixels(),
+        testLink = { withContext(Dispatchers.Default) { testDirectLink(httpClient, it) } },
+        maxLinkTests = { if (isMeteredConnection()) 3 else 8 },
+    )
+
+    /** Looks for a title's streams as soon as its page is open. */
+    val streamPreloader: StreamPreloader = StreamPreloader(
+        create = { target, type, scope ->
+            TitleStreams(
+                target, type, scope, torrentio, streamAddons,
+                PluginStreams(plugins), // nuvio-plugins
+                preferences.observeTorrentsEnabled(),
+            )
+        },
+        // Testing links downloads a few MB per title: on mobile data that waits for Play. And there's nothing to
+        // choose when Play opens the stream list, or the stream watched last time.
+        setup = { streams ->
+            val chosenAlready = when (val target = streams.target) {
+                is WatchTarget.Movie -> watchHistory.rememberedStream(streams.type ?: MediaType.Movie, target.id, null, null)
+                is WatchTarget.Episode -> watchHistory.rememberedStream(streams.type ?: MediaType.Tv, target.showId, target.season, target.episode)
+            }
+            if (chosenAlready != null || isMeteredConnection() || !preferences.observeAutoPlayEnabled().first()) null else autoPlaySetup()
+        },
+        language = preferences.observeSubtitleLanguage(),
+    )
+
+    /** The page of what Play would play is open: its streams are looked for, unless it's downloaded. */
+    suspend fun preloadStreams(target: WatchTarget, title: String, type: MediaType, runtimeMinutes: Int?) {
+        if (!Torrents.isSupported || offlineCopies.findOfflineCopy(target, title, type) != null) return
+        streamPreloader.prepare(target, type, runtimeMinutes)
+    }
+
+    /** Saves the first launch's answers. The plugins chosen download in the background. */
+    fun finishSetup(choices: SetupChoices) {
+        appScope.launch {
+            streamAddons.chooseDefaults(choices.torrentAddons)
+            launch { plugins.chooseDefaults(choices.repositories) } // nuvio-plugins
+            preferences.finishSetup(choices.quality, choices.subtitles, choices.torrents)
+        }
+    }
+
     fun watchViewModel(destination: Destination.Watch): WatchViewModel = WatchViewModel(
         target = destination.target,
         title = destination.title,
@@ -180,12 +233,8 @@ class AppContainer {
         language = preferences.observeSubtitleLanguage(),
         connectionSpeed = connectionSpeed.observe(),
         findLinkSize = { withContext(Dispatchers.Default) { directLinkSize(httpClient, it) } },
-        autoPlay = if (destination.chooseSource || destination.toDownload) null else AutoPlaySetup(
-            enabled = preferences.observeAutoPlayEnabled(),
-            preferredQuality = preferences.observePreferredQuality(),
-            screenHeight = screenHeightPixels(),
-            testLink = { withContext(Dispatchers.Default) { testDirectLink(httpClient, it) } },
-            maxLinkTests = { if (isMeteredConnection()) 3 else 8 },
-        ),
+        autoPlay = if (destination.chooseSource || destination.toDownload) null else autoPlaySetup(),
+        torrentsEnabled = preferences.observeTorrentsEnabled(),
+        found = streamPreloader.take(destination.target, destination.mediaItem?.type),
     )
 }

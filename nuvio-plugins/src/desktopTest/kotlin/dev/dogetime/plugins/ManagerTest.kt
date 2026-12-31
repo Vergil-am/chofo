@@ -68,13 +68,14 @@ class ManagerTest {
     )
     private val storage = MemoryStorage()
 
-    private fun manager(defaults: List<String> = emptyList(), later: List<String> = emptyList()) = PluginManager(
+    private fun manager(defaults: List<String> = emptyList(), later: List<String> = emptyList(), firstRun: List<String> = defaults) = PluginManager(
         http,
         storage,
         createPluginEngine(http, PluginEnvironment()),
         CoroutineScope(SupervisorJob() + Dispatchers.Default),
         defaults,
         later,
+        firstRun,
     )
 
     private val defaults = listOf(
@@ -268,6 +269,57 @@ class ManagerTest {
 
         val updated = manager(defaults, later = defaults.take(1))
         assertEquals(defaults + own, updated.awaitRepositories(3).repositories.map { it.manifestUrl })
+    }
+
+    private fun PluginManager.urls() = state.value.repositories.map { it.manifestUrl }
+
+    @Test
+    fun onlyTheFirstRunRepositoriesAreAddedUnasked() = runBlocking {
+        val m = manager(defaults, defaults.take(1), firstRun = defaults.take(1))
+        m.awaitRepositories(1)
+        delay(300)
+        assertEquals(defaults.take(1), m.urls())
+        val next = manager(defaults, defaults.take(1), firstRun = defaults.take(1))
+        next.loadedState.first()
+        delay(300)
+        assertEquals(defaults.take(1), next.urls())
+    }
+
+    @Test
+    fun theChosenRepositoriesReplaceTheFirstRunOnes() = runBlocking {
+        val m = manager(defaults, defaults.take(1), firstRun = defaults.take(1))
+        m.awaitRepositories(1)
+        m.chooseDefaults(defaults.drop(1))
+        assertEquals(defaults.drop(1), m.urls())
+
+        val next = manager(defaults, defaults.take(1), firstRun = defaults.take(1))
+        next.loadedState.first()
+        delay(300)
+        assertEquals(defaults.drop(1), next.urls(), "the one turned down doesn't come back")
+    }
+
+    @Test
+    fun choosingNoneSticks() = runBlocking {
+        manager(defaults, defaults.take(1), firstRun = defaults.take(1)).chooseDefaults(emptyList())
+        val next = manager(defaults, defaults.take(1), firstRun = defaults.take(1))
+        next.loadedState.first()
+        delay(300)
+        assertEquals(emptyList(), next.urls())
+    }
+
+    @Test
+    fun aChosenRepositoryThatIsDownIsTriedAtTheNextLaunch() = runBlocking {
+        val working = manifest
+        manifest = "down"
+        manager(defaults, firstRun = emptyList()).chooseDefaults(defaults)
+        manifest = working
+        manager(defaults, firstRun = emptyList()).awaitRepositories(2)
+        // Once it's there, removing it sticks.
+        manager(defaults, firstRun = emptyList()).apply { loadedState.first(); delay(300); removeRepository(defaults.first()) }
+        val last = manager(defaults, firstRun = emptyList())
+        last.loadedState.first()
+        delay(300)
+        assertEquals(defaults.drop(1), last.urls())
     }
 
     @Test

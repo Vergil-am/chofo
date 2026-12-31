@@ -228,6 +228,8 @@ fun WatchScreen(
             art = state.art,
             backdropUrl = backdropUrl,
             onBack = onBack,
+            // Picking a download already leads to the list.
+            onChooseSource = if (toDownload) null else viewModel::chooseSource,
             modifier = modifier,
         )
     }
@@ -242,7 +244,7 @@ private fun NoStreamSources(title: String, backdropUrl: String?, onBack: () -> U
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = if (Torrents.isSupported) {
-                        "None of your stream add-ons can play this title. Install one in Settings, under Stream add-ons."
+                        "Nothing you have turned on can play this title. Turn on more plugins, or torrents, in Settings."
                     } else {
                         "Streams aren't supported on this device yet."
                     },

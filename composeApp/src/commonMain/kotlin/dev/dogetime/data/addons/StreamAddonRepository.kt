@@ -70,6 +70,13 @@ class StreamAddonRepository(
         save(list + StreamAddon.Defaults.filter { d -> list.none { it.id == d.id } })
     }
 
+    /** Keeps only the preinstalled add-ons with these [ids], next to the ones the user installed. */
+    suspend fun chooseDefaults(ids: Set<String>) = mutex.withLock {
+        val list = current()
+        val isDefault = { addon: StreamAddon -> StreamAddon.Defaults.any { it.id == addon.id } }
+        save(StreamAddon.Defaults.filter { it.id in ids } + list.filterNot(isDefault))
+    }
+
     private suspend fun save(list: List<StreamAddon>) {
         prefs.upsert(PreferenceEntity(KEY, json.encodeToString(list)))
     }

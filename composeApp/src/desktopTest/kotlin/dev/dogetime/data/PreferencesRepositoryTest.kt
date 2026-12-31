@@ -42,6 +42,23 @@ class PreferencesRepositoryTest {
     }
 
     @Test
+    fun theFirstLaunchAsksOnceAndKeepsTheAnswers() = runBlocking {
+        assertEquals(false, preferences.observeSetupDone().first())
+        preferences.finishSetup(720, SubtitleLanguage.Arabic, torrents = false)
+        assertEquals(true, preferences.observeSetupDone().first())
+        assertEquals(720, preferences.observePreferredQuality().first())
+        assertEquals(SubtitleLanguage.Arabic, preferences.observeSubtitleLanguage().first())
+        assertEquals(false, preferences.observeTorrentsEnabled().first())
+    }
+
+    @Test
+    fun anInstallAlreadyInUseIsNotAskedAndKeepsTorrents() = runBlocking {
+        db.preferenceDao().upsert(PreferenceEntity("onboarding", "done"))
+        assertEquals(true, preferences.observeSetupDone().first())
+        assertEquals(true, preferences.observeTorrentsEnabled().first())
+    }
+
+    @Test
     fun streamPreferencesHaveDefaultsAndAreKept() = runBlocking {
         assertEquals(true, preferences.observeAutoPlayEnabled().first())
         assertEquals(1080, preferences.observePreferredQuality().first())

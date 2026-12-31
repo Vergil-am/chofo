@@ -84,7 +84,8 @@ import dev.dogetime.ui.search.SearchScreen
 import dev.dogetime.ui.search.SearchViewModel
 import dev.dogetime.ui.settings.SettingsScreen
 import dev.dogetime.ui.settings.SettingsViewModel
-import dev.dogetime.ui.sitecheck.PluginWarningCard // nuvio-plugins
+import dev.dogetime.ui.setup.SetupScreen
+import dev.dogetime.ui.sitecheck.PluginWarningBanner // nuvio-plugins
 import dev.dogetime.ui.sitecheck.BackgroundSiteChecks // nuvio-plugins
 import dev.dogetime.ui.sitecheck.SiteCheckScreen // nuvio-plugins
 import dev.dogetime.core.screenHeightPixels
@@ -93,6 +94,7 @@ import dev.dogetime.domain.qualitiesFor
 import dev.dogetime.ui.settings.StreamPreferences
 import dev.dogetime.ui.watch.WatchScreen
 import dev.dogetime.ui.components.StartupSplash
+import dev.dogetime.ui.watch.runtimeMinutes
 import dev.dogetime.ui.components.LocalKeyNavigation
 import dev.dogetime.ui.components.keyboardNavigation
 import dev.dogetime.core.hasKeyboardNavigation
@@ -122,6 +124,7 @@ private fun AppContent() {
         .collectAsState(initial = PreferencesRepository.DEFAULT_TORRENT_BUFFER_SECONDS)
     val speedTestEnabled by remember { container.preferences.observeSpeedTestEnabled() }.collectAsState(initial = true)
     val autoPlayEnabled by remember { container.preferences.observeAutoPlayEnabled() }.collectAsState(initial = true)
+    val torrentsEnabled by remember { container.preferences.observeTorrentsEnabled() }.collectAsState(initial = true)
     val preferredQuality by remember { container.preferences.observePreferredQuality() }.collectAsState(initial = DEFAULT_PREFERRED_QUALITY)
     val subtitleLanguage by remember { container.preferences.observeSubtitleLanguage() }.collectAsState(initial = null)
     LaunchedEffect(Unit) {
@@ -195,7 +198,9 @@ private fun AppContent() {
             }
         }
 
-        // First launch: offer to sign in, or to use the app locally. Null until the choice is read.
+        // First launch: what to play, and from where. Null until it's read whether that was answered.
+        val setupDone by remember { container.preferences.observeSetupDone() }.collectAsState(initial = null)
+        // Then: offer to sign in, or to use the app locally. Null until the choice is read.
         val onboardingDone by remember { container.accounts.onboardingDone }.collectAsState(initial = null)
         // Sign-in opened from Settings.
         var showSignIn by remember { mutableStateOf(false) }
@@ -205,6 +210,18 @@ private fun AppContent() {
         DisposableEffect(container) {
             dev.dogetime.core.AppShutdown.register { container.watchSync.flush() }
             onDispose { }
+        }
+        when (setupDone) {
+            null -> return@CompositionLocalProvider
+            false -> {
+                SetupScreen(
+                    qualities = remember { qualitiesFor(screenHeightPixels()) },
+                    hasPlugins = container.plugins.isSupported, // nuvio-plugins
+                    onDone = container::finishSetup,
+                )
+                return@CompositionLocalProvider
+            }
+            true -> Unit
         }
         when (onboardingDone) {
             null -> return@CompositionLocalProvider
@@ -227,6 +244,9 @@ private fun AppContent() {
             delay(10_000) // after the first screen and the speed test
             container.pluginLaunchCheck.run()
         }
+        // A title's streams are kept while its page, or what's played from it, is open.
+        val hasTitleOpen = navigator.entries.any { it is Destination.Details || it is Destination.Watch }
+        LaunchedEffect(hasTitleOpen) { if (!hasTitleOpen) container.streamPreloader.stop() }
         val showTabs = current !is Destination.Details && current !is Destination.Watch && current !is Destination.OfflineWatch
         val hazeState = rememberHazeState()
 
@@ -244,6 +264,8 @@ private fun AppContent() {
                 screenStates.removeState(key)
             }
         }
+
+        val pluginWarnings by remember { container.pluginLaunchCheck.warnings }.collectAsState(emptyList()) // nuvio-plugins
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Desktop and landscape: a side rail instead of the bottom bar.
@@ -302,6 +324,15 @@ private fun AppContent() {
                                     val destModifier = screenModifier(targetDestination)
                                     when (targetDestination) {
                                         Destination.Home -> HomeScreen(
+                                            banner = if (pluginWarnings.isEmpty()) null else { bannerModifier -> // nuvio-plugins
+                                                PluginWarningBanner(
+                                                    warnings = pluginWarnings,
+                                                    onUnlock = { appUiScope.launch { container.siteAccess.unlock(it.site) } },
+                                                    onTurnOff = { appUiScope.launch { container.pluginLaunchCheck.turnOff(it) } },
+                                                    onDismiss = container.pluginLaunchCheck::dismiss,
+                                                    modifier = bannerModifier,
+                                                )
+                                            },
                                             viewModel = homeViewModel,
                                             onOpen = openDetails,
                                             modifier = destModifier,
@@ -381,6 +412,8 @@ private fun AppContent() {
                                                 quality = preferredQuality,
                                                 qualities = remember { qualitiesFor(screenHeightPixels()) },
                                                 subtitleLanguage = subtitleLanguage,
+                                                torrents = torrentsEnabled,
+                                                onTorrentsChange = container.preferences::setTorrentsEnabled,
                                                 onAutoPlayChange = container.preferences::setAutoPlayEnabled,
                                                 onQualityChange = container.preferences::setPreferredQuality,
                                                 onSubtitleLanguageChange = container.preferences::setSubtitleLanguage,
@@ -407,6 +440,9 @@ private fun AppContent() {
                                             watchHistory = container.watchHistory,
                                             watchlist = container.watchlist,
                                             nextEpisodes = container.nextEpisodes,
+                                            onReadyToPlay = { target, title, details ->
+                                                container.preloadStreams(target, title, details.item.type, runtimeMinutes(details.runtime))
+                                            },
                                             onBack = { navigator.back() },
                                             onWatch = { target, title, backdropUrl, mediaItem, resume ->
                                                 // The lookup reads the database and disk, so it runs off the main
@@ -542,19 +578,6 @@ private fun AppContent() {
                                     },
                                 )
                                 .padding(top = 10.dp, end = 12.dp),
-                        )
-                    }
-
-                    val pluginWarnings by remember { container.pluginLaunchCheck.warnings }.collectAsState(emptyList()) // nuvio-plugins
-                    if (pluginWarnings.isNotEmpty() && showTabs) { // nuvio-plugins
-                        PluginWarningCard(
-                            warnings = pluginWarnings,
-                            onUnlock = { appUiScope.launch { container.siteAccess.unlock(it.site) } },
-                            onTurnOff = { appUiScope.launch { container.pluginLaunchCheck.turnOff(it) } },
-                            onDismiss = container.pluginLaunchCheck::dismiss,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(start = startInset + 12.dp, end = 12.dp, bottom = maxOf(bottomInset, innerPadding.calculateBottomPadding()) + 12.dp),
                         )
                     }
 

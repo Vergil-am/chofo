@@ -25,7 +25,11 @@ import dev.dogetime.domain.MediaType
 import dev.dogetime.domain.WatchStatus
 import dev.dogetime.domain.WatchTarget
 import dev.dogetime.ui.details.DetailsScreen
+import dev.dogetime.data.plugins.PluginWarning
+import dev.dogetime.plugins.BlockedSite
 import dev.dogetime.ui.home.HomeScreen
+import dev.dogetime.ui.setup.SetupScreen
+import dev.dogetime.ui.sitecheck.PluginWarningBanner
 import dev.dogetime.ui.home.HomeViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -145,6 +149,26 @@ class UiSnapshots {
         downloads.upsert(dl("s3", "Severance S2E1", severance, 2, 1, 5, DownloadStatus.DOWNLOADING, 0.42f))
         downloads.upsert(dl("d", "Dune: Part Two", dune, null, null, 3))
         downloads.upsert(dl("g", "Game of Thrones S1E1", got, 1, 1, 4))
+    }
+
+    @Test
+    fun setup() {
+        if (outDir == null) return
+        for (size in listOf(phone, desktop, landscape)) {
+            for (step in 0..2) shoot("setup-$step", size, seconds = 1) {
+                SetupScreen(listOf(2160, 1440, 1080, 720, 480), onDone = {}, startStep = step, deviceLanguage = "fr")
+            }
+            shoot("setup-torrents", size, seconds = 1) { SetupScreen(listOf(1080, 720), onDone = {}, startStep = 2, startWithTorrents = true) }
+        }
+        val home = HomeViewModel(media, favorites, history, watchlistRepository = watchlist, nextEpisodes = NextEpisodeFinder(media))
+        val warnings = listOf("faselhd.example" to "FaselHD", "wecima.example" to "Wecima")
+            .map { (site, name) -> PluginWarning(BlockedSite(site, "https://$site/", 0), mapOf(name to name)) }
+        for (size in listOf(phone, desktop)) shoot("home-banner", size) {
+            HomeScreen(
+                home, onOpen = {}, isWide = size == desktop, startInset = if (size == desktop) 84.dp else 0.dp,
+                banner = { PluginWarningBanner(warnings, onUnlock = {}, onTurnOff = {}, onDismiss = {}, modifier = it) },
+            )
+        }
     }
 
     @Test

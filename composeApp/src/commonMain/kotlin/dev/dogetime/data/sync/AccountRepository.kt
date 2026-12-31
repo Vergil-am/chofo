@@ -126,10 +126,10 @@ class AccountRepository(
         prefs.delete(KEY_ACCOUNT)
     }
 
-    private companion object {
-        const val KEY_ACCOUNT = "chofo_account"
+    internal companion object {
+        private const val KEY_ACCOUNT = "chofo_account"
         const val KEY_ONBOARDING = "onboarding"
-        val json = Json { ignoreUnknownKeys = true }
+        private val json = Json { ignoreUnknownKeys = true }
     }
 }
 
