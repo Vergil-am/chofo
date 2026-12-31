@@ -14,6 +14,9 @@ import dev.dogetime.data.local.AppDatabase
 import dev.dogetime.domain.DownloadItem
 import dev.dogetime.domain.DownloadStatus
 import dev.dogetime.torrent.torrentDataDir
+import io.ktor.client.engine.mock.respond
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -83,6 +86,57 @@ class DirectDownloadManagerTest {
     }
 
     private suspend fun until(condition: (DownloadItem?) -> Boolean) = withTimeout(15_000) { repository.observeById(item.id).first(condition) }
+
+    @Test
+    fun aMegaDownloadKeepsItsLinkAndCarriesOnFromAnotherAddress() = runBlocking {
+        val key = ByteArray(32) { it.toByte() }
+        val link = "https://mega.nz/file/AbCdEfGh#" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key)
+        val parsed = MegaLink.parse(link)!!
+        val encrypted = javax.crypto.Cipher.getInstance("AES/CTR/NoPadding").run {
+            init(1, javax.crypto.spec.SecretKeySpec(parsed.aesKey, "AES"), javax.crypto.spec.IvParameterSpec(parsed.nonce + ByteArray(8)))
+            doFinal(video)
+        }
+        val starts = CopyOnWriteArrayList<Int>()
+        fun megaServer() = MegaStreamServer(
+            io.ktor.client.HttpClient(io.ktor.client.engine.mock.MockEngine { request ->
+                if (request.url.host == "g.api.mega.co.nz") respond("""[{"s":${video.size},"g":"https://gfs.example/dl/1"}]""")
+                else {
+                    val from = request.url.toString().substringAfterLast('/').substringBefore('-').toInt().also { starts += it }
+                    respond(
+                        writer(Dispatchers.IO) {
+                            for (at in from until video.size step 100_000) {
+                                channel.writeFully(encrypted, at, minOf(at + 100_000, video.size))
+                                channel.flush()
+                                if (slow) kotlinx.coroutines.delay(100)
+                            }
+                        }.channel,
+                    )
+                }
+            }) { install(io.ktor.client.plugins.HttpTimeout) },
+        )
+        val before = Mega.server
+        val first = megaServer().also { Mega.server = it }
+        val second = megaServer()
+        try {
+            manager.startDownload(item.copy(directUrl = link, headers = emptyMap()))
+            until { it != null && it.downloadedBytes > 200_000 }
+            manager.pauseDownload(item.id)
+            assertEquals(link, until { it?.status == DownloadStatus.PAUSED }!!.directUrl)
+
+            // As after a restart: the old address is gone.
+            first.stop()
+            Mega.server = second
+            slow = false
+            manager.resumeDownload(item.id)
+            val done = until { it?.status == DownloadStatus.COMPLETED }!!
+            assertEquals(link, done.directUrl)
+            assertTrue(starts.last() > 0, "carried on: $starts")
+            assertContentEquals(video, File(done.videoFilePath!!).readBytes())
+        } finally {
+            second.stop()
+            Mega.server = before
+        }
+    }
 
     @Test
     fun pausesResumesPlaysAndDeletes() = runBlocking {

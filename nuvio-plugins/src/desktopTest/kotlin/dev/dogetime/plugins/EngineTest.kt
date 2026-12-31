@@ -97,6 +97,18 @@ class EngineTest {
     }
 
     @Test
+    fun pluginsSeeWhatTheAppCanPlay() {
+        val streams = run(
+            """
+            module.exports = { getStreams: async function () {
+              return (globalThis.APP_FEATURES || []).includes('mega') ? [{ name: 'Mega', url: 'https://mega.nz/file/AbCdEfGh#key' }] : [];
+            } };
+            """,
+        )
+        assertEquals(listOf("https://mega.nz/file/AbCdEfGh#key"), streams.map { it.url })
+    }
+
+    @Test
     fun runsAnAsyncPluginThatFetchesJson() {
         val streams = run(
             """

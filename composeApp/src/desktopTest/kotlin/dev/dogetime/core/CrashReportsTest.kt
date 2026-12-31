@@ -42,6 +42,8 @@ class CrashReportsTest {
     @Test
     fun streamKinds() {
         assertEquals("torrent", streamKind("http://127.0.0.1:4000/video.mkv"))
+        assertEquals("mega", streamKind("http://127.0.0.1:4000/mega/0a1b2c/video"))
+        assertEquals("mega", streamKind("https://mega.nz/file/AbCdEf12#key"))
         assertEquals("hls", streamKind("https://a.b/master.m3u8?x=1"))
         assertEquals("file", streamKind("/home/a/b.mkv"))
     }

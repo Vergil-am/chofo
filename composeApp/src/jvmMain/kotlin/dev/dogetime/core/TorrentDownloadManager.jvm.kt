@@ -387,7 +387,8 @@ actual class TorrentDownloadManager actual constructor(
                                 delay(POLL_INTERVAL_MS)
                             }
                         }
-                        downloader.download(url, item.headers, dir, name, qualityHeight(item.quality), progress).also { reporting.cancelAndJoin() }
+                        // The link itself is what's saved: a Mega one's local address is gone after a restart.
+                        downloader.download(playableUrl(url), item.headers, dir, name, qualityHeight(item.quality), progress).also { reporting.cancelAndJoin() }
                     }
                     if (latest.subtitleFilePath == null) fetchSubtitle()
                     val size = progress.doneBytes.get()

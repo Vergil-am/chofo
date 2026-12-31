@@ -32,6 +32,8 @@ import dev.dogetime.core.ExternalPlayer
 import dev.dogetime.core.TorrentProgress
 import dev.dogetime.core.TorrentStream
 import dev.dogetime.core.Torrents
+import dev.dogetime.core.isMegaLink
+import dev.dogetime.core.playableUrl
 import dev.dogetime.domain.MediaItem
 import dev.dogetime.domain.RememberedStream
 import dev.dogetime.domain.Subtitle
@@ -131,6 +133,8 @@ internal fun MagnetPlayer(
             modifier = modifier,
             sidePanels = sidePanels,
             startWatch = onFailed?.let { StartWatch(LINK_START_MS, onStarted, it) },
+            backdropUrl = backdropUrl,
+            onChangeSource = onChangeSource,
         )
         return
     }
@@ -281,7 +285,47 @@ private fun DirectStreamPlayer(
     modifier: Modifier,
     sidePanels: List<PlayerSidePanel>,
     startWatch: StartWatch?,
+    backdropUrl: String?,
+    onChangeSource: () -> Unit,
 ) {
+    // Mega's files are opened through a local address, which has to be asked for first.
+    var playable by remember(stream) { mutableStateOf(stream.takeUnless { isMegaLink(it.url) }) }
+    var error by remember(stream) { mutableStateOf<String?>(null) }
+    var attempt by remember(stream) { mutableIntStateOf(0) }
+    val opened = playable
+    if (opened == null) {
+        LaunchedEffect(stream, attempt) {
+            error = null
+            try {
+                playable = withTimeoutOrNull(LINK_START_MS) { stream.copy(url = playableUrl(stream.url)) }
+                if (playable == null) error = "Mega isn't answering. Try again, or another stream."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "The link couldn't be opened."
+            }
+            if (error != null) startWatch?.onFailed?.invoke()
+        }
+        Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            if (backdropUrl != null) BlurredBackdrop(backdropUrl, Modifier.fillMaxSize())
+            WatchPage(title = title, pageShown = false, onBack = onBack, onChangeSource = onChangeSource) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                ) {
+                    val failed = error
+                    if (failed != null) {
+                        Text(failed, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 360.dp))
+                        Button(onClick = { attempt++ }) { Text("Try again") }
+                    } else {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+        return
+    }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(message) {
         if (message != null) {
@@ -291,11 +335,11 @@ private fun DirectStreamPlayer(
     }
     Box(modifier.fillMaxSize()) {
         VideoPlayerScreen(
-            source = PlaybackSource.Stream(stream, title, target, mediaItem, remembered, subtitles),
+            source = PlaybackSource.Stream(opened, title, target, mediaItem, remembered, subtitles),
             createViewModel = createPlayerViewModel,
             onBack = onBack,
             onOpenExternal = ExternalPlayer.name?.let {
-                { message = ExternalPlayer.play(stream, title) ?: "Opening in $it…" }
+                { message = ExternalPlayer.play(opened, title) ?: "Opening in $it…" }
             },
             sidePanels = sidePanels,
             startWatch = startWatch,

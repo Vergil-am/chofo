@@ -1,5 +1,6 @@
 package dev.dogetime.data
 
+import dev.dogetime.core.playableUrl
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.ui.player.HlsVariant
 import dev.dogetime.ui.player.parseHlsVariants
@@ -50,9 +51,10 @@ private val SKIPPED_HEADERS = setOf("range", "host", "content-length", "content-
  * the link doesn't work: it's refused, takes too long, or isn't a video.
  */
 suspend fun testDirectLink(client: HttpClient, option: TorrentOption): LinkTest? {
-    val url = option.directUrl ?: return null
+    val link = option.directUrl ?: return null
     return try {
         withTimeoutOrNull(WHOLE_TEST_MS) {
+            val url = playableUrl(link)
             val first = client.fetchStart(url, option.headers)
             when {
                 first.isPlaylist -> testHls(client, url, option.headers, first.bytes.decodeToString())

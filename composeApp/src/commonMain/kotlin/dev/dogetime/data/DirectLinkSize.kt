@@ -1,5 +1,6 @@
 package dev.dogetime.data
 
+import dev.dogetime.core.playableUrl
 import dev.dogetime.domain.TorrentOption
 import dev.dogetime.domain.qualityHeight
 import dev.dogetime.ui.components.formatBytes
@@ -37,7 +38,7 @@ suspend fun directLinkSize(client: HttpClient, option: TorrentOption): LinkSize?
     val url = option.directUrl ?: return null
     return try {
         withTimeoutOrNull(WHOLE_LOOKUP_MS) {
-            val answer = client.ask(url, option.headers)
+            val answer = client.ask(playableUrl(url), option.headers)
             val playlist = answer.playlist
             when {
                 playlist != null -> hlsSize(client, option, playlist)

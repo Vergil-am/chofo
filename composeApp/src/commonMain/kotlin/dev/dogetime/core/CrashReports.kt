@@ -48,6 +48,7 @@ internal fun String.withoutPrivateText(): String = this
 
 /** What kind of stream [url] is, without saying which. */
 internal fun streamKind(url: String): String = when {
+    isMegaLink(url) || (url.startsWith("http://127.0.0.1") && "/$MEGA_PATH/" in url) -> "mega"
     url.startsWith("http://127.0.0.1") -> "torrent"
     !url.startsWith("http") -> "file"
     ".m3u8" in url -> "hls"

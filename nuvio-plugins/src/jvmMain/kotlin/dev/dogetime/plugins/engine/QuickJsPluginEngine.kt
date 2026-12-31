@@ -181,6 +181,8 @@ internal class QuickJsPluginEngine(
               g.TMDB_API_KEY = v.TMDB_API_KEY;
               g.SCRAPER_ID = v.SCRAPER_ID;
               g.SCRAPER_SETTINGS = {};
+              // What this version of the app can play besides plain links: "mega" is mega.nz file links.
+              g.APP_FEATURES = ["mega"];
               // Shows a stream (or several) right away, before getStreams is done; it should still return them all.
               g.onStream = function (s) { __host_stream(JSON.stringify([].concat(s))); };
             })(globalThis);
