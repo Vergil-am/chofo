@@ -1,4 +1,5 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import java.util.Properties
 
 plugins {
@@ -188,10 +189,21 @@ compose.desktop {
             packageVersion = appVersion
             appResourcesRootDir.set(project.layout.projectDirectory.dir("app-resources"))
             linux { iconFile.set(project.file("icons/chofo.png")) }
-            windows { iconFile.set(project.file("icons/chofo.ico")) }
+            windows {
+                iconFile.set(project.file("icons/chofo.ico"))
+                shortcut = true
+                menu = true
+                menuGroup = "Chofo"
+            }
             macOS { iconFile.set(project.file("icons/chofo.icns")) }
         }
     }
+}
+
+// The installer shows a checkbox for each shortcut above, ticked, so users can opt out.
+// The Compose DSL has no setting for this jpackage option.
+tasks.withType<AbstractJPackageTask>().configureEach {
+    if (targetFormat == TargetFormat.Msi) freeArgs.add("--win-shortcut-prompt")
 }
 
 room {
